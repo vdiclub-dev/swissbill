@@ -192,6 +192,7 @@ function calculer() {
   set('rPrixColis',      fCHF(prixParColis));
 
   // Catégories de poids
+  set('rPoidsMini',   fCHF(prixParColis * 0.85));
   set('rPoidsLegers', fCHF(prixParColis));
   set('rPoidsLourds', fCHF(prixParColis * 1.20));
 
@@ -392,11 +393,14 @@ window.renderOptions = renderOptions;
 
 /* ── Grille tarifaire ────────────────────────────────────── */
 let tarifGrid = [
-  { id: 'std48_l',  label: 'Standard 48h',        poids: '0–15 kg',   dim: null,                   prix: 0, actif: true  },
+  { id: 'std48_xs', label: 'Standard 48h',        poids: '0–2 kg',    dim: null,                   prix: 0, actif: false },
+  { id: 'std48_l',  label: 'Standard 48h',        poids: '2–15 kg',   dim: null,                   prix: 0, actif: true  },
   { id: 'std48_h',  label: 'Standard 48h',        poids: '15–30 kg',  dim: null,                   prix: 0, actif: true  },
-  { id: 'pri24_l',  label: 'Prioritaire 24h',     poids: '0–15 kg',   dim: null,                   prix: 0, actif: true  },
+  { id: 'pri24_xs', label: 'Prioritaire 24h',     poids: '0–2 kg',    dim: null,                   prix: 0, actif: false },
+  { id: 'pri24_l',  label: 'Prioritaire 24h',     poids: '2–15 kg',   dim: null,                   prix: 0, actif: true  },
   { id: 'pri24_h',  label: 'Prioritaire 24h',     poids: '15–30 kg',  dim: null,                   prix: 0, actif: false },
-  { id: 'exp_l',    label: 'Express',              poids: '0–15 kg',   dim: null,                   prix: 0, actif: false },
+  { id: 'exp_xs',   label: 'Express',              poids: '0–2 kg',    dim: null,                   prix: 0, actif: false },
+  { id: 'exp_l',    label: 'Express',              poids: '2–15 kg',   dim: null,                   prix: 0, actif: false },
   { id: 'exp_h',    label: 'Express',              poids: '15–30 kg',  dim: null,                   prix: 0, actif: false },
   { id: 'vino48_s', label: 'VinoLog 48h',  poids: '0–12 kg',  dim: '100 × 60 × 60 cm', prix: 0, actif: false },
   { id: 'vino48_m', label: 'VinoLog 48h',  poids: '12–20 kg', dim: '100 × 60 × 60 cm', prix: 0, actif: false },
@@ -689,7 +693,7 @@ function genererOffre() {
   <div class="offre-section offre-tarif-section">
     <div class="offre-section-title">5. TARIFICATION PAR CATÉGORIE DE POIDS</div>
     ${_buildTarifHTML()}
-    <p class="offre-tarif-note">Prix au colis, hors TVA. Colis 15–30 kg majorés de 20%. Sous réserve de validation opérationnelle.</p>
+    <p class="offre-tarif-note">Prix au colis, hors TVA. Colis 0–2 kg bénéficient d'un tarif réduit (−15%). Colis 15–30 kg majorés de 20%. Sous réserve de validation opérationnelle.</p>
   </div>
 
   ${_offreOptH}
