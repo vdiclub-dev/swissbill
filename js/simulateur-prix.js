@@ -183,7 +183,8 @@ async function calculateColixoPriceWithSupabase(distanceKm, weightKg, speed) {
     const billableWeight = Number(result.billableWeight || result.billable_weight || weightKg);
     const finalPrice = Number(result.finalPrice || result.final_price || 0);
     const speedLabel = result.speedLabel || result.speed_label || getDeliverySpeedById(speed)?.label || speed;
-    const posteComparison = calculatePosteComparison(billableWeight, finalPrice, { id: speed, label: speedLabel });
+    const serviceType = result.serviceType || result.service_type || getDeliverySpeedById(speed)?.serviceType || speed;
+    const posteComparison = calculatePosteComparison(billableWeight, finalPrice, { id: serviceType, label: speedLabel });
 
     if (!Number.isFinite(finalPrice) || finalPrice <= 0) return null;
 
@@ -330,7 +331,11 @@ async function loadServicesFromDb() {
     const { data, error } = await db.rpc("public_list_colixo_services");
     if (error || !Array.isArray(data) || !data.length) return;
     const options = data
-      .map(s => ({ id: s.serviceType || s.service_type, label: s.label }))
+      .map(s => ({
+        id: s.tariffCode || s.tariff_code || s.code || s.serviceType || s.service_type,
+        serviceType: s.serviceType || s.service_type || null,
+        label: s.label
+      }))
       .filter(s => s.id && s.label);
     if (options.length) DELIVERY_SPEED_OPTIONS = options;
   } catch (_) {
