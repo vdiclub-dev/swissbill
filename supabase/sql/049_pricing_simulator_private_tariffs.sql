@@ -186,3 +186,31 @@ $$;
 
 revoke all on function public.public_simulate_colixo_price(numeric, numeric, text) from public;
 grant execute on function public.public_simulate_colixo_price(numeric, numeric, text) to anon, authenticated;
+
+create or replace function public.public_list_colixo_services()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  return coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'serviceType', t.service_type,
+          'label', t.label,
+          'sortOrder', t.sort_order
+        )
+        order by t.sort_order asc, t.created_at asc
+      )
+      from public.pricing_simulator_tariffs t
+      where t.is_active = true
+    ),
+    '[]'::jsonb
+  );
+end;
+$$;
+
+revoke all on function public.public_list_colixo_services() from public;
+grant execute on function public.public_list_colixo_services() to anon, authenticated;

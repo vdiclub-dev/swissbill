@@ -7,7 +7,7 @@ const COLIXO_PRICING = {
   ]
 };
 
-const DELIVERY_SPEED_OPTIONS = [
+let DELIVERY_SPEED_OPTIONS = [
   { id: "eco", label: "Eco 48h" },
   { id: "priority", label: "Priority 24h" },
   { id: "express", label: "Express" }
@@ -57,11 +57,12 @@ if (document.readyState === "loading") {
   initPricingSimulator();
 }
 
-function initPricingSimulator() {
+async function initPricingSimulator() {
   if (simulatorInitialized) return;
   simulatorInitialized = true;
 
   const form = document.getElementById("pricingSimulatorForm");
+  await loadServicesFromDb();
   renderDeliverySpeedOptions();
   initMap();
   if (!form) return;
@@ -354,6 +355,21 @@ function renderPosteComparison(result) {
       <p>Comparaison indicative basée sur le poids facturé. La grille Poste affichée ici ne tient pas compte de la distance, de la ramasse, des contraintes d’accès ou du service Colixo porte-à-porte.</p>
     </section>
   `;
+}
+
+async function loadServicesFromDb() {
+  const db = window.SUPABASE_CLIENT || window.supabaseClient || null;
+  if (!db?.rpc) return;
+  try {
+    const { data, error } = await db.rpc("public_list_colixo_services");
+    if (error || !Array.isArray(data) || !data.length) return;
+    const options = data
+      .map(s => ({ id: s.serviceType || s.service_type, label: s.label }))
+      .filter(s => s.id && s.label);
+    if (options.length) DELIVERY_SPEED_OPTIONS = options;
+  } catch (_) {
+    // keep hardcoded fallback
+  }
 }
 
 function renderDeliverySpeedOptions() {
