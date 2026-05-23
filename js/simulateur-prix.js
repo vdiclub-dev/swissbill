@@ -7,6 +7,39 @@ const COLIXO_PRICING = {
   ]
 };
 
+const POSTE_COMPARISON_TARIFFS = [
+  {
+    id: "economique",
+    label: "Economique",
+    tiers: [
+      { label: "Jusqu’à 2 kg", maxWeight: 2, price: 9.00 },
+      { label: "Jusqu’à 10 kg", maxWeight: 10, price: 12.00 },
+      { label: "Jusqu’à 30 kg", maxWeight: 30, price: 21.00 },
+      { label: "Encombrant", maxWeight: Infinity, price: 31.00 }
+    ]
+  },
+  {
+    id: "priority",
+    label: "PostPac Priority",
+    tiers: [
+      { label: "Jusqu’à 2 kg", maxWeight: 2, price: 10.50 },
+      { label: "Jusqu’à 10 kg", maxWeight: 10, price: 13.50 },
+      { label: "Jusqu’à 30 kg", maxWeight: 30, price: 22.50 },
+      { label: "Encombrant", maxWeight: Infinity, price: 32.50 }
+    ]
+  },
+  {
+    id: "express",
+    label: "Express",
+    tiers: [
+      { label: "Jusqu’à 2 kg", maxWeight: 2, price: 17.00 },
+      { label: "Jusqu’à 10 kg", maxWeight: 10, price: 23.00 },
+      { label: "Jusqu’à 30 kg", maxWeight: 30, price: 29.00 },
+      { label: "Encombrant", maxWeight: Infinity, price: 38.00 }
+    ]
+  }
+];
+
 const TARIFF_STORAGE_KEY = "colixo_simulator_tariff_grid_v1";
 
 let simulatorMap = null;
@@ -146,6 +179,7 @@ function calculateColixoPrice(distanceKm, weightKg, speed) {
   const subtotalBeforeMultiplier = basePrice + distancePrice + weightPrice;
   const multiplier = Number(tariff.multiplier || 1);
   const finalPrice = roundToFiveCents(subtotalBeforeMultiplier * multiplier);
+  const posteComparison = calculatePosteComparison(billableWeight, finalPrice, tariff);
 
   return {
     billableWeight,
@@ -158,7 +192,8 @@ function calculateColixoPrice(distanceKm, weightKg, speed) {
     weightPrice,
     subtotalBeforeMultiplier,
     multiplier,
-    finalPrice
+    finalPrice,
+    posteComparison
   };
 }
 
@@ -225,10 +260,71 @@ function displaySimulationResult(result) {
       <div><dt>Sous-total</dt><dd>${formatChf(result.subtotalBeforeMultiplier)}</dd></div>
       <div><dt>Coefficient</dt><dd>${escapeHtml(result.speedLabel)} · x${formatNumber(result.multiplier)} = ${formatChf(result.finalPrice)}</dd></div>
     </dl>
+    ${renderPosteComparison(result)}
     <p class="estimate-note">
       Ce prix est une estimation. Le tarif final peut être adapté selon le volume,
       les contraintes d’accès, l’assurance ou les conditions particulières de livraison.
     </p>
+  `;
+}
+
+function calculatePosteComparison(billableWeight, colixoPrice, tariff) {
+  const selectedPosteTariffId = getComparablePosteTariffId(tariff);
+  const references = POSTE_COMPARISON_TARIFFS.map(posteTariff => {
+    const tier = getPosteTierForWeight(billableWeight, posteTariff);
+    return {
+      id: posteTariff.id,
+      label: posteTariff.label,
+      tierLabel: tier.label,
+      price: tier.price
+    };
+  });
+  const selected = references.find(reference => reference.id === selectedPosteTariffId) || references[0];
+
+  return {
+    selected,
+    references,
+    difference: roundToFiveCents(colixoPrice - selected.price)
+  };
+}
+
+function getComparablePosteTariffId(tariff) {
+  const value = `${tariff?.id || ""} ${tariff?.label || ""}`.toLowerCase();
+  if (value.includes("express")) return "express";
+  if (value.includes("prio") || value.includes("24")) return "priority";
+  return "economique";
+}
+
+function getPosteTierForWeight(weightKg, posteTariff) {
+  return posteTariff.tiers.find(tier => weightKg <= tier.maxWeight) || posteTariff.tiers[posteTariff.tiers.length - 1];
+}
+
+function renderPosteComparison(result) {
+  const comparison = result.posteComparison;
+  if (!comparison?.selected) return "";
+  const diffClass = comparison.difference > 0 ? "higher" : comparison.difference < 0 ? "lower" : "equal";
+  return `
+    <section class="poste-comparison" aria-label="Comparaison avec la tarification Poste">
+      <div class="poste-comparison-head">
+        <span>Comparaison Poste</span>
+        <strong>${escapeHtml(comparison.selected.label)} · ${escapeHtml(comparison.selected.tierLabel)}</strong>
+      </div>
+      <div class="comparison-lines">
+        <div><span>Prix Colixo estimé</span><strong>${formatChf(result.finalPrice)}</strong></div>
+        <div><span>Référence Poste comparable</span><strong>${formatChf(comparison.selected.price)}</strong></div>
+        <div class="comparison-diff ${diffClass}"><span>Écart</span><strong>${formatSignedChf(comparison.difference)}</strong></div>
+      </div>
+      <div class="poste-reference-grid">
+        ${comparison.references.map(reference => `
+          <div class="${reference.id === comparison.selected.id ? "selected" : ""}">
+            <span>${escapeHtml(reference.label)}</span>
+            <small>${escapeHtml(reference.tierLabel)}</small>
+            <strong>${formatChf(reference.price)}</strong>
+          </div>
+        `).join("")}
+      </div>
+      <p>Comparaison indicative basée sur le poids facturé. La grille Poste affichée ici ne tient pas compte de la distance, de la ramasse, des contraintes d’accès ou du service Colixo porte-à-porte.</p>
+    </section>
   `;
 }
 
@@ -414,6 +510,12 @@ function createPublicError(message) {
 
 function formatChf(value) {
   return `${Number(value || 0).toFixed(2)} CHF`;
+}
+
+function formatSignedChf(value) {
+  const number = Number(value || 0);
+  if (number === 0) return "0.00 CHF";
+  return `${number > 0 ? "+" : "-"}${Math.abs(number).toFixed(2)} CHF`;
 }
 
 function formatKm(value) {
