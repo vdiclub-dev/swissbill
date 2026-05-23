@@ -138,19 +138,25 @@ async function calculateRouteDistance(startAddress, endAddress) {
 function calculateColixoPrice(distanceKm, weightKg, speed) {
   const tariff = getTariffById(speed) || getActiveTariffs()[0] || COLIXO_PRICING.tariffs[0];
   const billableWeight = Math.max(weightKg, COLIXO_PRICING.minimumBillableWeight);
-  const rawPrice = Number(tariff.basePrice || 0) +
-    (distanceKm * Number(tariff.pricePerKm || 0)) +
-    (billableWeight * Number(tariff.pricePerKg || 0));
+  const basePrice = Number(tariff.basePrice || 0);
+  const pricePerKm = Number(tariff.pricePerKm || 0);
+  const pricePerKg = Number(tariff.pricePerKg || 0);
+  const distancePrice = distanceKm * pricePerKm;
+  const weightPrice = billableWeight * pricePerKg;
+  const subtotalBeforeMultiplier = basePrice + distancePrice + weightPrice;
   const multiplier = Number(tariff.multiplier || 1);
-  const finalPrice = roundToFiveCents(rawPrice * multiplier);
+  const finalPrice = roundToFiveCents(subtotalBeforeMultiplier * multiplier);
 
   return {
     billableWeight,
     tariff,
     speedLabel: tariff.label,
-    basePrice: Number(tariff.basePrice || 0),
-    pricePerKm: Number(tariff.pricePerKm || 0),
-    pricePerKg: Number(tariff.pricePerKg || 0),
+    basePrice,
+    pricePerKm,
+    pricePerKg,
+    distancePrice,
+    weightPrice,
+    subtotalBeforeMultiplier,
     multiplier,
     finalPrice
   };
@@ -212,7 +218,12 @@ function displaySimulationResult(result) {
       <div><dt>Poids réel</dt><dd>${formatKg(result.weightKg)}</dd></div>
       <div><dt>Poids facturé</dt><dd>${formatKg(result.billableWeight)}</dd></div>
       <div><dt>Vitesse</dt><dd>${escapeHtml(result.speedLabel)}</dd></div>
-      <div><dt>Tarif utilisé</dt><dd>${formatChf(result.basePrice)} + ${formatChf(result.pricePerKm)}/km + ${formatChf(result.pricePerKg)}/kg · x${formatNumber(result.multiplier)}</dd></div>
+      <div class="result-section-label">Détail du calcul</div>
+      <div><dt>Base fixe</dt><dd>${formatChf(result.basePrice)}</dd></div>
+      <div><dt>Prix kilomètres</dt><dd>${formatKm(result.distanceKm)} × ${formatChf(result.pricePerKm)}/km = ${formatChf(result.distancePrice)}</dd></div>
+      <div><dt>Prix poids</dt><dd>${formatKg(result.billableWeight)} × ${formatChf(result.pricePerKg)}/kg = ${formatChf(result.weightPrice)}</dd></div>
+      <div><dt>Sous-total</dt><dd>${formatChf(result.subtotalBeforeMultiplier)}</dd></div>
+      <div><dt>Coefficient</dt><dd>${escapeHtml(result.speedLabel)} · x${formatNumber(result.multiplier)} = ${formatChf(result.finalPrice)}</dd></div>
     </dl>
     <p class="estimate-note">
       Ce prix est une estimation. Le tarif final peut être adapté selon le volume,
