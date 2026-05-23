@@ -7,6 +7,12 @@ const COLIXO_PRICING = {
   ]
 };
 
+const DELIVERY_SPEED_OPTIONS = [
+  { id: "eco", label: "Eco 48h" },
+  { id: "priority", label: "Priority 24h" },
+  { id: "express", label: "Express" }
+];
+
 const POSTE_COMPARISON_TARIFFS = [
   {
     id: "economique",
@@ -40,12 +46,9 @@ const POSTE_COMPARISON_TARIFFS = [
   }
 ];
 
-const TARIFF_STORAGE_KEY = "colixo_simulator_tariff_grid_v1";
-
 let simulatorMap = null;
 let simulatorLayer = null;
 let lastRouteCoords = null;
-let tariffGrid = [];
 let simulatorInitialized = false;
 
 if (document.readyState === "loading") {
@@ -59,10 +62,7 @@ function initPricingSimulator() {
   simulatorInitialized = true;
 
   const form = document.getElementById("pricingSimulatorForm");
-  tariffGrid = loadTariffGrid();
   renderDeliverySpeedOptions();
-  renderTariffGrid();
-  bindTariffGridActions();
   initMap();
   if (!form) return;
 
@@ -78,7 +78,7 @@ function initPricingSimulator() {
     if (!startAddress) return showSimulatorError("Veuillez saisir une adresse de départ.");
     if (!endAddress) return showSimulatorError("Veuillez saisir une adresse d’arrivée.");
     if (!Number.isFinite(weightKg) || weightKg < 0.1) return showSimulatorError("Veuillez saisir un poids valide.");
-    if (!getTariffById(speed)) return showSimulatorError("Veuillez sélectionner un tarif actif.");
+    if (!getDeliverySpeedById(speed)) return showSimulatorError("Veuillez sélectionner une vitesse de livraison.");
 
     await runSimulation({ startAddress, endAddress, weightKg, speed });
   });
@@ -94,7 +94,7 @@ async function runSimulation({ startAddress, endAddress, weightKg, speed }) {
     if (buttonLabel) buttonLabel.textContent = "Calcul en cours...";
 
     const distanceKm = await calculateRouteDistance(startAddress, endAddress);
-    const priceInfo = calculateColixoPrice(distanceKm, weightKg, speed);
+    const priceInfo = await calculateColixoPrice(distanceKm, weightKg, speed);
     const result = {
       startAddress,
       endAddress,
@@ -168,7 +168,10 @@ async function calculateRouteDistance(startAddress, endAddress) {
   return Math.round((distanceMeters / 1000) * 10) / 10;
 }
 
-function calculateColixoPrice(distanceKm, weightKg, speed) {
+async function calculateColixoPrice(distanceKm, weightKg, speed) {
+  const remotePrice = await calculateColixoPriceWithSupabase(distanceKm, weightKg, speed);
+  if (remotePrice) return remotePrice;
+
   const tariff = getTariffById(speed) || getActiveTariffs()[0] || COLIXO_PRICING.tariffs[0];
   const billableWeight = Math.max(weightKg, COLIXO_PRICING.minimumBillableWeight);
   const basePrice = Number(tariff.basePrice || 0);
@@ -195,6 +198,37 @@ function calculateColixoPrice(distanceKm, weightKg, speed) {
     finalPrice,
     posteComparison
   };
+}
+
+async function calculateColixoPriceWithSupabase(distanceKm, weightKg, speed) {
+  const db = window.SUPABASE_CLIENT || window.supabaseClient || null;
+  if (!db?.rpc) return null;
+
+  try {
+    const { data, error } = await db.rpc("public_simulate_colixo_price", {
+      p_distance_km: distanceKm,
+      p_weight_kg: weightKg,
+      p_service_type: speed
+    });
+    if (error || !data) return null;
+
+    const result = typeof data === "string" ? JSON.parse(data) : data;
+    const billableWeight = Number(result.billableWeight || result.billable_weight || weightKg);
+    const finalPrice = Number(result.finalPrice || result.final_price || 0);
+    const speedLabel = result.speedLabel || result.speed_label || getDeliverySpeedById(speed)?.label || speed;
+    const posteComparison = calculatePosteComparison(billableWeight, finalPrice, { id: speed, label: speedLabel });
+
+    if (!Number.isFinite(finalPrice) || finalPrice <= 0) return null;
+
+    return {
+      billableWeight,
+      speedLabel,
+      finalPrice,
+      posteComparison
+    };
+  } catch (_) {
+    return null;
+  }
 }
 
 function roundToFiveCents(amount) {
@@ -253,12 +287,6 @@ function displaySimulationResult(result) {
       <div><dt>Poids réel</dt><dd>${formatKg(result.weightKg)}</dd></div>
       <div><dt>Poids facturé</dt><dd>${formatKg(result.billableWeight)}</dd></div>
       <div><dt>Vitesse</dt><dd>${escapeHtml(result.speedLabel)}</dd></div>
-      <div class="result-section-label">Détail du calcul</div>
-      <div><dt>Base fixe</dt><dd>${formatChf(result.basePrice)}</dd></div>
-      <div><dt>Prix kilomètres</dt><dd>${formatKm(result.distanceKm)} × ${formatChf(result.pricePerKm)}/km = ${formatChf(result.distancePrice)}</dd></div>
-      <div><dt>Prix poids</dt><dd>${formatKg(result.billableWeight)} × ${formatChf(result.pricePerKg)}/kg = ${formatChf(result.weightPrice)}</dd></div>
-      <div><dt>Sous-total</dt><dd>${formatChf(result.subtotalBeforeMultiplier)}</dd></div>
-      <div><dt>Coefficient</dt><dd>${escapeHtml(result.speedLabel)} · x${formatNumber(result.multiplier)} = ${formatChf(result.finalPrice)}</dd></div>
     </dl>
     ${renderPosteComparison(result)}
     <p class="estimate-note">
@@ -328,164 +356,26 @@ function renderPosteComparison(result) {
   `;
 }
 
-function loadTariffGrid() {
-  try {
-    const stored = JSON.parse(localStorage.getItem(TARIFF_STORAGE_KEY) || "null");
-    if (Array.isArray(stored) && stored.length) {
-      const sanitized = stored.map(sanitizeTariff).filter(Boolean);
-      if (sanitized.length) return sanitized;
-    }
-  } catch (_) {}
-  return COLIXO_PRICING.tariffs.map(tariff => ({ ...tariff }));
-}
-
-function saveTariffGrid() {
-  try {
-    localStorage.setItem(TARIFF_STORAGE_KEY, JSON.stringify(tariffGrid));
-    return true;
-  } catch (_) {
-    showTariffGridMessage("Le navigateur bloque la sauvegarde locale. Les tarifs restent modifiés jusqu’au rechargement.", "error");
-    return false;
-  }
-}
-
-function bindTariffGridActions() {
-  document.getElementById("addTariffRowBtn")?.addEventListener("click", () => {
-    tariffGrid.push({
-      id: `tarif-${Date.now()}`,
-      label: "Nouveau tarif",
-      basePrice: 6.50,
-      pricePerKm: 0.85,
-      pricePerKg: 0.15,
-      multiplier: 1,
-      active: true
-    });
-    renderTariffGrid();
-    showTariffGridMessage("Nouvelle ligne ajoutée. Cliquez sur Sauver pour la conserver.", "info");
-  });
-
-  document.getElementById("saveTariffGridBtn")?.addEventListener("click", () => {
-    const nextGrid = collectTariffGridFromInputs();
-    if (!nextGrid.some(tariff => tariff.active)) return showTariffGridMessage("Gardez au moins un tarif actif.", "error");
-    tariffGrid = nextGrid;
-    const saved = saveTariffGrid();
-    renderDeliverySpeedOptions();
-    renderTariffGrid();
-    if (saved) showTariffGridMessage("Grille tarifaire sauvegardée dans ce navigateur.", "ok");
-  });
-
-  document.getElementById("resetTariffGridBtn")?.addEventListener("click", () => {
-    tariffGrid = COLIXO_PRICING.tariffs.map(tariff => ({ ...tariff }));
-    const saved = saveTariffGrid();
-    renderDeliverySpeedOptions();
-    renderTariffGrid();
-    if (saved) showTariffGridMessage("Grille Colixo par défaut restaurée.", "ok");
-  });
-}
-
 function renderDeliverySpeedOptions() {
   const select = document.getElementById("deliverySpeed");
   if (!select) return;
   const previous = select.value;
-  const activeTariffs = getActiveTariffs();
-  select.innerHTML = activeTariffs.length
-    ? activeTariffs.map(tariff => `<option value="${escapeHtml(tariff.id)}">${escapeHtml(tariff.label)}</option>`).join("")
-    : `<option value="">Aucun tarif actif</option>`;
-  if (activeTariffs.some(tariff => tariff.id === previous)) select.value = previous;
-}
-
-function renderTariffGrid() {
-  const body = document.getElementById("tariffGridBody");
-  if (!body) return;
-  body.innerHTML = tariffGrid.map((tariff, index) => `
-    <tr data-index="${index}">
-      <td><input id="tariff-label-${index}" type="text" value="${escapeHtml(tariff.label)}" placeholder="Nom du tarif"></td>
-      <td><input id="tariff-base-${index}" type="number" min="0" step="0.05" value="${formatInputNumber(tariff.basePrice)}"></td>
-      <td><input id="tariff-km-${index}" type="number" min="0" step="0.01" value="${formatInputNumber(tariff.pricePerKm)}"></td>
-      <td><input id="tariff-kg-${index}" type="number" min="0" step="0.01" value="${formatInputNumber(tariff.pricePerKg)}"></td>
-      <td><input id="tariff-multiplier-${index}" type="number" min="0" step="0.05" value="${formatInputNumber(tariff.multiplier)}"></td>
-      <td><label class="table-toggle"><input id="tariff-active-${index}" type="checkbox" ${tariff.active ? "checked" : ""}><span>Actif</span></label></td>
-      <td><button class="icon-button danger" type="button" onclick="removeTariffRow(${index})" aria-label="Supprimer ${escapeHtml(tariff.label)}"><i class="fas fa-trash"></i></button></td>
-    </tr>
-  `).join("");
-}
-
-function collectTariffGridFromInputs() {
-  const rows = [];
-  for (let index = 0; index < tariffGrid.length; index++) {
-    const label = document.getElementById(`tariff-label-${index}`)?.value.trim() || "";
-    const basePrice = readMoneyInput(`tariff-base-${index}`);
-    const pricePerKm = readMoneyInput(`tariff-km-${index}`);
-    const pricePerKg = readMoneyInput(`tariff-kg-${index}`);
-    const multiplier = readMoneyInput(`tariff-multiplier-${index}`, 1);
-    const active = document.getElementById(`tariff-active-${index}`)?.checked === true;
-    const sanitized = sanitizeTariff({
-      id: tariffGrid[index]?.id || slugify(label || `tarif-${index + 1}`),
-      label,
-      basePrice,
-      pricePerKm,
-      pricePerKg,
-      multiplier,
-      active
-    });
-    if (sanitized) rows.push(sanitized);
-  }
-  return rows;
-}
-
-window.removeTariffRow = function removeTariffRow(index) {
-  tariffGrid.splice(index, 1);
-  renderTariffGrid();
-  showTariffGridMessage("Ligne supprimée. Cliquez sur Sauver pour confirmer.", "info");
-};
-
-function sanitizeTariff(tariff) {
-  const label = String(tariff?.label || "").trim();
-  if (!label) return null;
-  return {
-    id: String(tariff.id || slugify(label)).trim() || slugify(label),
-    label,
-    basePrice: Math.max(0, Number(tariff.basePrice || 0)),
-    pricePerKm: Math.max(0, Number(tariff.pricePerKm || 0)),
-    pricePerKg: Math.max(0, Number(tariff.pricePerKg || 0)),
-    multiplier: Math.max(0, Number(tariff.multiplier || 1)),
-    active: tariff.active !== false
-  };
+  select.innerHTML = DELIVERY_SPEED_OPTIONS.map(option =>
+    `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`
+  ).join("");
+  if (DELIVERY_SPEED_OPTIONS.some(option => option.id === previous)) select.value = previous;
 }
 
 function getActiveTariffs() {
-  return tariffGrid.filter(tariff => tariff.active !== false);
+  return COLIXO_PRICING.tariffs.filter(tariff => tariff.active !== false);
 }
 
 function getTariffById(id) {
   return getActiveTariffs().find(tariff => tariff.id === id) || null;
 }
 
-function readMoneyInput(id, fallback = 0) {
-  const value = String(document.getElementById(id)?.value || "").replace(",", ".");
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function showTariffGridMessage(message, type = "info") {
-  const target = document.getElementById("tariffGridMessage");
-  if (!target) return;
-  target.textContent = message;
-  target.className = `tariff-grid-message visible ${type}`;
-}
-
-function slugify(value) {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "") || `tarif-${Date.now()}`;
-}
-
-function formatInputNumber(value) {
-  const number = Number(value || 0);
-  return Number.isFinite(number) ? String(Math.round(number * 100) / 100) : "0";
+function getDeliverySpeedById(id) {
+  return DELIVERY_SPEED_OPTIONS.find(option => option.id === id) || null;
 }
 
 function showSimulatorError(message) {
