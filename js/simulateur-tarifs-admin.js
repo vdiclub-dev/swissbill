@@ -98,6 +98,9 @@
     const db = getDb();
     if (!db) return showMessage("Client Supabase indisponible.", "error");
 
+    const callerId = state.auth?.userId || state.auth?.authUser?.id || null;
+    if (!callerId) return showMessage("Session introuvable. Reconnectez-vous.", "error");
+
     let rows;
     try {
       rows = collectRows();
@@ -108,16 +111,22 @@
     setBusy(true);
     try {
       for (const row of rows) {
-        const payload = toDbPayload(row);
-        if (state.auth?.authUser?.id) payload.updated_by = state.auth.authUser.id;
-
-        if (row.id) {
-          const { error } = await db.from(TABLE).update(payload).eq("id", row.id);
-          if (error) throw error;
-        } else {
-          const { error } = await db.from(TABLE).insert(payload);
-          if (error) throw error;
-        }
+        const { error } = await db.rpc("admin_upsert_colixo_tariff", {
+          p_caller_id:                callerId,
+          p_tariff_id:                row.id || null,
+          p_tariff_code:              row.code,
+          p_label:                    row.label,
+          p_service_type:             row.service_type,
+          p_base_price_chf:           row.base_price_chf,
+          p_price_per_km_chf:         row.price_per_km_chf,
+          p_price_per_kg_chf:         row.price_per_kg_chf,
+          p_multiplier:               row.multiplier,
+          p_minimum_billable_weight_kg: row.minimum_billable_weight_kg,
+          p_is_active:                row.is_active,
+          p_sort_order:               row.sort_order,
+          p_admin_notes:              row.admin_notes || null
+        });
+        if (error) throw error;
       }
 
       showMessage("Grille tarifaire sauvegardée.", "ok");
