@@ -13,10 +13,18 @@ let simulatorMap = null;
 let simulatorLayer = null;
 let lastRouteCoords = null;
 let tariffGrid = [];
+let simulatorInitialized = false;
 
-document.addEventListener("DOMContentLoaded", initPricingSimulator);
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initPricingSimulator);
+} else {
+  initPricingSimulator();
+}
 
 function initPricingSimulator() {
+  if (simulatorInitialized) return;
+  simulatorInitialized = true;
+
   const form = document.getElementById("pricingSimulatorForm");
   tariffGrid = loadTariffGrid();
   renderDeliverySpeedOptions();
@@ -216,13 +224,22 @@ function displaySimulationResult(result) {
 function loadTariffGrid() {
   try {
     const stored = JSON.parse(localStorage.getItem(TARIFF_STORAGE_KEY) || "null");
-    if (Array.isArray(stored) && stored.length) return stored.map(sanitizeTariff).filter(Boolean);
+    if (Array.isArray(stored) && stored.length) {
+      const sanitized = stored.map(sanitizeTariff).filter(Boolean);
+      if (sanitized.length) return sanitized;
+    }
   } catch (_) {}
   return COLIXO_PRICING.tariffs.map(tariff => ({ ...tariff }));
 }
 
 function saveTariffGrid() {
-  localStorage.setItem(TARIFF_STORAGE_KEY, JSON.stringify(tariffGrid));
+  try {
+    localStorage.setItem(TARIFF_STORAGE_KEY, JSON.stringify(tariffGrid));
+    return true;
+  } catch (_) {
+    showTariffGridMessage("Le navigateur bloque la sauvegarde locale. Les tarifs restent modifiés jusqu’au rechargement.", "error");
+    return false;
+  }
 }
 
 function bindTariffGridActions() {
@@ -244,18 +261,18 @@ function bindTariffGridActions() {
     const nextGrid = collectTariffGridFromInputs();
     if (!nextGrid.some(tariff => tariff.active)) return showTariffGridMessage("Gardez au moins un tarif actif.", "error");
     tariffGrid = nextGrid;
-    saveTariffGrid();
+    const saved = saveTariffGrid();
     renderDeliverySpeedOptions();
     renderTariffGrid();
-    showTariffGridMessage("Grille tarifaire sauvegardée dans ce navigateur.", "ok");
+    if (saved) showTariffGridMessage("Grille tarifaire sauvegardée dans ce navigateur.", "ok");
   });
 
   document.getElementById("resetTariffGridBtn")?.addEventListener("click", () => {
     tariffGrid = COLIXO_PRICING.tariffs.map(tariff => ({ ...tariff }));
-    saveTariffGrid();
+    const saved = saveTariffGrid();
     renderDeliverySpeedOptions();
     renderTariffGrid();
-    showTariffGridMessage("Grille Colixo par défaut restaurée.", "ok");
+    if (saved) showTariffGridMessage("Grille Colixo par défaut restaurée.", "ok");
   });
 }
 
@@ -264,9 +281,9 @@ function renderDeliverySpeedOptions() {
   if (!select) return;
   const previous = select.value;
   const activeTariffs = getActiveTariffs();
-  select.innerHTML = activeTariffs.map(tariff =>
-    `<option value="${escapeHtml(tariff.id)}">${escapeHtml(tariff.label)}</option>`
-  ).join("");
+  select.innerHTML = activeTariffs.length
+    ? activeTariffs.map(tariff => `<option value="${escapeHtml(tariff.id)}">${escapeHtml(tariff.label)}</option>`).join("")
+    : `<option value="">Aucun tarif actif</option>`;
   if (activeTariffs.some(tariff => tariff.id === previous)) select.value = previous;
 }
 
