@@ -1,7 +1,6 @@
 (function () {
   "use strict";
 
-  const TABLE = "pricing_simulator_tariffs";
   const SERVICE_OPTIONS = [
     { value: "eco", label: "Eco 48h" },
     { value: "priority", label: "Priority 24h" },
@@ -39,6 +38,25 @@
     return window.SUPABASE_CLIENT || window.supabaseClient || null;
   }
 
+  function getAdminCredentials() {
+    const profile = state.auth?.profile || {};
+    const adminId = state.auth?.userId || profile.id || state.auth?.authUser?.id || null;
+    const adminCode = profile.code_usr ||
+      profile.code ||
+      profile.code_acces ||
+      profile.code_connexion ||
+      (typeof window.colixoGetStoredCode === "function" ? window.colixoGetStoredCode() : null);
+
+    if (!adminId || !adminCode) {
+      throw new Error("Session admin incomplète. Déconnectez-vous puis reconnectez-vous.");
+    }
+
+    return {
+      p_admin_id: adminId,
+      p_code: adminCode
+    };
+  }
+
   function bindActions() {
     document.getElementById("refreshTariffsBtn")?.addEventListener("click", loadTariffs);
     document.getElementById("addTariffBtn")?.addEventListener("click", addTariffRow);
@@ -51,11 +69,7 @@
 
     setBusy(true);
     try {
-      const { data, error } = await db
-        .from(TABLE)
-        .select("*")
-        .order("sort_order", { ascending: true })
-        .order("created_at", { ascending: true });
+      const { data, error } = await db.rpc("admin_pricing_simulator_list_tariffs", getAdminCredentials());
 
       if (error) throw error;
 
@@ -66,7 +80,7 @@
       state.tariffs = [];
       renderTariffs();
       showMessage(
-        "Impossible de charger la table pricing_simulator_tariffs. Exécutez d’abord le SQL 049 dans Supabase.",
+        "Impossible de charger les tarifs. Exécutez le SQL 050 dans Supabase, puis rechargez la page.",
         "error"
       );
     } finally {
@@ -77,29 +91,26 @@
   function addTariffRow() {
     state.tariffs.push({
       id: null,
-      code: `tarif_${Date.now()}`,
-      label: "Nouveau tarif",
+      code: "",
+      label: "",
       service_type: "eco",
-      base_price_chf: 6.50,
-      price_per_km_chf: 0.85,
-      price_per_kg_chf: 0.15,
+      base_price_chf: 0,
+      price_per_km_chf: 0,
+      price_per_kg_chf: 0,
       multiplier: 1,
       minimum_billable_weight_kg: 2,
-      is_active: true,
+      is_active: false,
       sort_order: nextSortOrder(),
       admin_notes: "",
       isNew: true
     });
     renderTariffs();
-    showMessage("Nouvelle ligne ajoutée. Sauvez pour l’enregistrer dans Supabase.", "info");
+    showMessage("Nouvelle ligne ajoutée. Saisissez le nom du tarif, puis sauvez. Le code peut rester vide.", "info");
   }
 
   async function saveTariffs() {
     const db = getDb();
     if (!db) return showMessage("Client Supabase indisponible.", "error");
-
-    const callerId = state.auth?.userId || state.auth?.authUser?.id || null;
-    if (!callerId) return showMessage("Session introuvable. Reconnectez-vous.", "error");
 
     let rows;
     try {
@@ -110,29 +121,22 @@
 
     setBusy(true);
     try {
+      const credentials = getAdminCredentials();
       for (const row of rows) {
-        const { error } = await db.rpc("admin_upsert_colixo_tariff", {
-          p_caller_id:                callerId,
-          p_tariff_id:                row.id || null,
-          p_tariff_code:              row.code,
-          p_label:                    row.label,
-          p_service_type:             row.service_type,
-          p_base_price_chf:           row.base_price_chf,
-          p_price_per_km_chf:         row.price_per_km_chf,
-          p_price_per_kg_chf:         row.price_per_kg_chf,
-          p_multiplier:               row.multiplier,
-          p_minimum_billable_weight_kg: row.minimum_billable_weight_kg,
-          p_is_active:                row.is_active,
-          p_sort_order:               row.sort_order,
-          p_admin_notes:              row.admin_notes || null
+        const payload = toDbPayload(row);
+        const { data, error } = await db.rpc("admin_pricing_simulator_upsert_tariff", {
+          ...credentials,
+          p_tariff_id: row.id || null,
+          p_payload: payload
         });
         if (error) throw error;
+        row.id = data || row.id;
       }
 
       showMessage("Grille tarifaire sauvegardée.", "ok");
       await loadTariffs();
     } catch (error) {
-      showMessage(error.message || "Impossible de sauvegarder les tarifs.", "error");
+      showMessage(formatSaveError(error), "error");
     } finally {
       setBusy(false);
     }
@@ -150,7 +154,7 @@
     body.innerHTML = state.tariffs.map((tariff, index) => `
       <tr data-index="${index}">
         <td><input id="tariff-code-${index}" value="${escapeHtml(tariff.code)}" autocomplete="off"></td>
-        <td><input id="tariff-label-${index}" value="${escapeHtml(tariff.label)}"></td>
+        <td><input id="tariff-label-${index}" value="${escapeHtml(tariff.label)}" placeholder="Ex. Livraison régionale"></td>
         <td>
           <select id="tariff-service-${index}">
             ${SERVICE_OPTIONS.map(option => `
@@ -171,14 +175,24 @@
   }
 
   function collectRows() {
+    const usedCodes = new Set();
     return state.tariffs.map((tariff, index) => {
-      const code = slugify(document.getElementById(`tariff-code-${index}`)?.value || "");
       const label = document.getElementById(`tariff-label-${index}`)?.value.trim() || "";
+      const rawCode = document.getElementById(`tariff-code-${index}`)?.value || "";
       const service = document.getElementById(`tariff-service-${index}`)?.value || "";
+      let code = slugify(rawCode || label);
 
-      if (!code) throw new Error(`Ligne ${index + 1}: code obligatoire.`);
       if (!label) throw new Error(`Ligne ${index + 1}: nom obligatoire.`);
+      if (!code) throw new Error(`Ligne ${index + 1}: code automatique impossible. Modifiez le nom.`);
       if (!SERVICE_OPTIONS.some(option => option.value === service)) throw new Error(`Ligne ${index + 1}: service invalide.`);
+
+      const baseCode = code;
+      let suffix = 2;
+      while (usedCodes.has(code)) {
+        code = `${baseCode}_${suffix}`;
+        suffix += 1;
+      }
+      usedCodes.add(code);
 
       return {
         id: tariff.id,
@@ -252,6 +266,23 @@
     if (!target) return;
     target.textContent = message;
     target.className = `admin-message visible ${type}`;
+  }
+
+  function formatSaveError(error) {
+    const message = String(error?.message || error || "");
+    if (message.includes("pricing_simulator_tariffs_code_key") || message.includes("duplicate key")) {
+      return "Ce nom ou ce code tarif existe déjà. Laissez le code vide, ou choisissez un nom plus précis.";
+    }
+    if (message.includes("row-level security") || message.includes("permission denied")) {
+      return "Supabase bloque l’enregistrement. Exécutez le SQL 051 puis reconnectez-vous à l’admin.";
+    }
+    if (message.includes("Service tarif invalide")) {
+      return "Choisissez Eco, Priority ou Express dans la colonne Service.";
+    }
+    if (message.includes("Nom tarif obligatoire")) {
+      return "Le nom du tarif est obligatoire.";
+    }
+    return message || "Impossible de sauvegarder les tarifs.";
   }
 
   function slugify(value) {

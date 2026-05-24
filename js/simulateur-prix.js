@@ -1,12 +1,3 @@
-const COLIXO_PRICING = {
-  minimumBillableWeight: 2,
-  tariffs: [
-    { id: "eco", label: "Eco 48h", basePrice: 6.50, pricePerKm: 0.85, pricePerKg: 0.15, multiplier: 1.00, active: true },
-    { id: "priority", label: "Priority 24h", basePrice: 6.50, pricePerKm: 0.85, pricePerKg: 0.15, multiplier: 1.25, active: true },
-    { id: "express", label: "Express", basePrice: 6.50, pricePerKm: 0.85, pricePerKg: 0.15, multiplier: 1.80, active: true }
-  ]
-};
-
 let DELIVERY_SPEED_OPTIONS = [
   { id: "eco", label: "Eco 48h" },
   { id: "priority", label: "Priority 24h" },
@@ -173,32 +164,7 @@ async function calculateColixoPrice(distanceKm, weightKg, speed) {
   const remotePrice = await calculateColixoPriceWithSupabase(distanceKm, weightKg, speed);
   if (remotePrice) return remotePrice;
 
-  const tariff = getTariffById(speed) || getActiveTariffs()[0] || COLIXO_PRICING.tariffs[0];
-  const billableWeight = Math.max(weightKg, COLIXO_PRICING.minimumBillableWeight);
-  const basePrice = Number(tariff.basePrice || 0);
-  const pricePerKm = Number(tariff.pricePerKm || 0);
-  const pricePerKg = Number(tariff.pricePerKg || 0);
-  const distancePrice = distanceKm * pricePerKm;
-  const weightPrice = billableWeight * pricePerKg;
-  const subtotalBeforeMultiplier = basePrice + distancePrice + weightPrice;
-  const multiplier = Number(tariff.multiplier || 1);
-  const finalPrice = roundToFiveCents(subtotalBeforeMultiplier * multiplier);
-  const posteComparison = calculatePosteComparison(billableWeight, finalPrice, tariff);
-
-  return {
-    billableWeight,
-    tariff,
-    speedLabel: tariff.label,
-    basePrice,
-    pricePerKm,
-    pricePerKg,
-    distancePrice,
-    weightPrice,
-    subtotalBeforeMultiplier,
-    multiplier,
-    finalPrice,
-    posteComparison
-  };
+  throw createPublicError("Tarif Colixo indisponible pour le moment. Merci de réessayer dans quelques minutes.");
 }
 
 async function calculateColixoPriceWithSupabase(distanceKm, weightKg, speed) {
@@ -217,7 +183,8 @@ async function calculateColixoPriceWithSupabase(distanceKm, weightKg, speed) {
     const billableWeight = Number(result.billableWeight || result.billable_weight || weightKg);
     const finalPrice = Number(result.finalPrice || result.final_price || 0);
     const speedLabel = result.speedLabel || result.speed_label || getDeliverySpeedById(speed)?.label || speed;
-    const posteComparison = calculatePosteComparison(billableWeight, finalPrice, { id: speed, label: speedLabel });
+    const serviceType = result.serviceType || result.service_type || getDeliverySpeedById(speed)?.serviceType || speed;
+    const posteComparison = calculatePosteComparison(billableWeight, finalPrice, { id: serviceType, label: speedLabel });
 
     if (!Number.isFinite(finalPrice) || finalPrice <= 0) return null;
 
@@ -230,10 +197,6 @@ async function calculateColixoPriceWithSupabase(distanceKm, weightKg, speed) {
   } catch (_) {
     return null;
   }
-}
-
-function roundToFiveCents(amount) {
-  return Math.round(amount * 20) / 20;
 }
 
 function initMap() {
@@ -328,6 +291,10 @@ function getPosteTierForWeight(weightKg, posteTariff) {
   return posteTariff.tiers.find(tier => weightKg <= tier.maxWeight) || posteTariff.tiers[posteTariff.tiers.length - 1];
 }
 
+function roundToFiveCents(amount) {
+  return Math.round(amount * 20) / 20;
+}
+
 function renderPosteComparison(result) {
   const comparison = result.posteComparison;
   if (!comparison?.selected) return "";
@@ -364,7 +331,11 @@ async function loadServicesFromDb() {
     const { data, error } = await db.rpc("public_list_colixo_services");
     if (error || !Array.isArray(data) || !data.length) return;
     const options = data
-      .map(s => ({ id: s.serviceType || s.service_type, label: s.label }))
+      .map(s => ({
+        id: s.tariffCode || s.tariff_code || s.code || s.serviceType || s.service_type,
+        serviceType: s.serviceType || s.service_type || null,
+        label: s.label
+      }))
       .filter(s => s.id && s.label);
     if (options.length) DELIVERY_SPEED_OPTIONS = options;
   } catch (_) {
@@ -380,14 +351,6 @@ function renderDeliverySpeedOptions() {
     `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`
   ).join("");
   if (DELIVERY_SPEED_OPTIONS.some(option => option.id === previous)) select.value = previous;
-}
-
-function getActiveTariffs() {
-  return COLIXO_PRICING.tariffs.filter(tariff => tariff.active !== false);
-}
-
-function getTariffById(id) {
-  return getActiveTariffs().find(tariff => tariff.id === id) || null;
 }
 
 function getDeliverySpeedById(id) {
