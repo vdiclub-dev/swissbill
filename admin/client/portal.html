@@ -1612,7 +1612,9 @@
                 price: Math.round(calcPrice * 100) / 100,
                 speedClass: group.speedClass,
                 variable,
-                kmRate
+                kmRate,
+                incr,
+                unitPrice
             };
         });
         if(!selectedService || !services.some(s=>s.ref===tariffServiceRef(selectedService))) selectedService = services[0].ref;
@@ -1639,6 +1641,28 @@
                 <div class="home-tariff-price">${(current.kmRate > 0 || (hideKmPrices && isKmPricedService(current.ref, current.label))) ? '—' : fmt(current.price) + ' CHF'}<span>Prix estimé</span></div>
             </div>
             <div class="home-tariff-list">${rows}</div>
+            ${current.incr > 0 ? `
+            <div id="tariffWeightCalc" data-base="${Number(current.unitPrice).toFixed(4)}" data-incr="${Number(current.incr).toFixed(4)}" style="border-top:1px solid rgba(255,255,255,.08);padding:12px 18px;background:rgba(0,0,0,.1);">
+                <div style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-bottom:8px;">Calculateur prix colis</div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        <label style="font-size:11px;color:var(--muted2);font-weight:700;">Poids</label>
+                        <input id="tariffCalcKg" type="number" min="0.1" step="0.1" value="${Number(poids).toFixed(1)}" oninput="updateTariffCalc()"
+                            style="width:72px;padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font-size:13px;font-weight:700;outline:none;">
+                        <span style="font-size:11px;color:var(--muted);">kg</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        <label style="font-size:11px;color:var(--muted2);font-weight:700;">Qté</label>
+                        <input id="tariffCalcQty" type="number" min="1" step="1" value="1" oninput="updateTariffCalc()"
+                            style="width:58px;padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font-size:13px;font-weight:700;outline:none;">
+                        <span style="font-size:11px;color:var(--muted);">colis</span>
+                    </div>
+                    <div style="margin-left:auto;text-align:right;">
+                        <div id="tariffCalcResult" style="font-family:'Bebas Neue',cursive;font-size:26px;color:var(--green);line-height:1;">—</div>
+                        <div id="tariffCalcFormula" style="font-size:10px;color:var(--muted);margin-top:2px;">${Number(current.unitPrice)>0?Number(current.unitPrice).toFixed(2)+' + ':''}${Number(current.incr).toFixed(2)} × kg</div>
+                    </div>
+                </div>
+            </div>` : ''}
             ${Number(clientTarif?.rabais_volume_pct||0) > 0 ? `<div style="display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid rgba(255,255,255,.08);background:rgba(34,197,94,.07);font-size:13px;color:#4ade80;font-weight:700;"><i class="fas fa-tag"></i> Rabais négocié : ${Number(clientTarif.rabais_volume_pct).toFixed(1)} % sur chaque commande</div>` : ''}
             <div class="home-tariff-actions">
                 <button type="button" onclick="openPortalPane('new')"><i class="fas fa-plus"></i> Saisir avec cette prestation</button>
@@ -1646,6 +1670,26 @@
             </div>
         `;
     }
+
+    window.updateTariffCalc = function() {
+        const calcEl = document.getElementById('tariffWeightCalc');
+        if (!calcEl) return;
+        const base = parseFloat(calcEl.dataset.base) || 0;
+        const incr = parseFloat(calcEl.dataset.incr) || 0;
+        if (incr <= 0) return;
+        const kg  = parseFloat(document.getElementById('tariffCalcKg')?.value)  || 0;
+        const qty = Math.max(1, parseInt(document.getElementById('tariffCalcQty')?.value) || 1);
+        const resultEl  = document.getElementById('tariffCalcResult');
+        const formulaEl = document.getElementById('tariffCalcFormula');
+        if (!resultEl) return;
+        if (kg <= 0) { resultEl.textContent = '—'; return; }
+        const priceUnit = base + incr * kg;
+        const total = priceUnit * qty;
+        resultEl.textContent = fmt(total) + ' CHF';
+        if (formulaEl) formulaEl.textContent = qty > 1
+            ? fmt(priceUnit) + ' × ' + qty + ' colis'
+            : (base > 0 ? base.toFixed(2) + ' + ' : '') + incr.toFixed(2) + ' × ' + kg.toFixed(1) + ' kg';
+    };
 
     window.downloadTariffPdf=function(){
         const rows = tariffRowsForClient();
