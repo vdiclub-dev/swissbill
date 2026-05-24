@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <!-- colixo-build:20260523a -->
+    <!-- colixo-build:20260524b -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,8 +13,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../../config.js?v=20260523a"></script>
-    <script data-cfasync="false" src="../../js/auth.js?v=20260523a"></script>
+    <script data-cfasync="false" src="../../config.js?v=20260524b"></script>
+    <script data-cfasync="false" src="../../js/auth.js?v=20260524b"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -2244,10 +2244,36 @@
             .map(tier => ({
                 from: tier.from != null && tier.from !== '' ? Number(tier.from) : null,
                 up_to: tier.up_to != null && tier.up_to !== '' ? Number(tier.up_to) : Infinity,
-                rate: Number(tier.rate || 0)
+                rate: Number(tier.rate || 0),
+                price: Number(tier.price ?? tier.amount ?? tier.fixed_price_chf ?? 0)
             }))
             .filter(tier => Number.isFinite(tier.up_to) || tier.up_to === Infinity)
             .sort((a, b) => a.up_to - b.up_to);
+        if (mode === 'fixed_tier' || normalizedTiers.some(tier => tier.price > 0)) {
+            const dist = Number(distance);
+            const selected = normalizedTiers.find(tier => dist <= tier.up_to);
+            if (!selected) {
+                const last = normalizedTiers[normalizedTiers.length - 1];
+                return {
+                    cost: 0,
+                    segments: [],
+                    outOfRange: true,
+                    maxDistance: last?.up_to === Infinity ? null : last?.up_to
+                };
+            }
+            const amount = Math.round(Number(selected?.price || 0) * 100) / 100;
+            return {
+                cost: amount,
+                segments: selected ? [{
+                    from: selected.from,
+                    up_to: selected.up_to === Infinity ? null : selected.up_to,
+                    km: Math.round(dist * 10) / 10,
+                    rate: 0,
+                    price: amount,
+                    amount
+                }] : []
+            };
+        }
         if (mode === 'single_rate') {
             const dist = Number(distance);
             const selected = normalizedTiers.find(tier => dist <= tier.up_to) || normalizedTiers[normalizedTiers.length - 1];
@@ -2340,6 +2366,8 @@
                 pricePerKm: 0,
                 extraKm: distanceKm || 0,
                 kmCost: calc.cost,
+                outOfRange: calc.outOfRange === true,
+                maxDistance: calc.maxDistance || null,
                 tierSegments: calc.segments
             };
         }
@@ -2379,8 +2407,9 @@
                 overageEl.style.background = 'rgba(59,130,246,0.10)';
                 overageEl.style.borderColor = 'rgba(59,130,246,0.30)';
                 overageEl.style.color = '#bfdbfe';
-                overageEl.innerHTML =
-                    `Transport calculé : <strong>${fmt(pricingInfo.kmCost)} CHF</strong>`;
+                overageEl.innerHTML = pricingInfo.outOfRange
+                    ? `Distance hors grille : <strong>offre sur demande</strong>${pricingInfo.maxDistance ? ` au-delà de ${pricingInfo.maxDistance} km` : ''}`
+                    : `Transport calculé : <strong>${fmt(pricingInfo.kmCost)} CHF</strong>`;
             } else {
                 const { includedKm: included, extraKmRate: rate, pricePerKm } = getActiveServiceKmSettings();
                 if (pricePerKm > 0) {
@@ -2548,6 +2577,17 @@
         }
 
         const kmOnlyPricing = distancePricing.mode === 'tiered' && distancePricing.kmOnly;
+        if (distancePricing.outOfRange) {
+            const totalLabel = 'Sur demande';
+            document.getElementById('totalPrice').textContent = totalLabel;
+            const addressTotalEl = document.getElementById('addressTotalPrice');
+            if(addressTotalEl) addressTotalEl.textContent = totalLabel;
+            const detailHtml = `${distanceKm} km · Offre sur demande${distancePricing.maxDistance ? ` au-delà de ${distancePricing.maxDistance} km` : ''}`;
+            document.getElementById('priceDetail').innerHTML = detailHtml;
+            const addressDetailEl = document.getElementById('addressPriceDetail');
+            if(addressDetailEl) addressDetailEl.innerHTML = detailHtml;
+            return 0;
+        }
         const billableBaseTotal = kmOnlyPricing ? 0 : baseTotal;
         const billableOptionsTotal = kmOnlyPricing ? 0 : optionsTotal;
         const billableNuitSuppl = kmOnlyPricing ? 0 : nuitSuppl;
@@ -2997,6 +3037,12 @@
             const qtyTotal = colisList.reduce((s,c) => s + c.qty, 0);
             const fullDelivery = `${destinataireNom} - ${livAdresse}, ${livNpa} ${livVille}, Suisse`;
             const prixTotal = updateTotalPrice();
+            const pricingGuard = getDistancePricingInfo();
+            if(pricingGuard.outOfRange) {
+                toast(`Distance hors grille${pricingGuard.maxDistance ? ' au-delà de ' + pricingGuard.maxDistance + ' km' : ''}. Demandez une offre manuelle.`);
+                hideLoad();
+                return;
+            }
 
             if(saveAddressEnabled && destinataireNom && livAdresse) {
                 await saveNewAddress({

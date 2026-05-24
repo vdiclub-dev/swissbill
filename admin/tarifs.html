@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Colixo — Tarifs</title>
   <script data-cfasync="false" src="/js/supabase.min.js"></script>
-  <script data-cfasync="false" src="../config.js?v=20260523a"></script>
-  <script data-cfasync="false" src="../js/auth.js?v=20260523a"></script>
+  <script data-cfasync="false" src="../config.js?v=20260524b"></script>
+  <script data-cfasync="false" src="../js/auth.js?v=20260524b"></script>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
   <style>
@@ -260,15 +260,17 @@
   }
 
   const DEFAULT_KM_GRID = [
-    { from: 0, up_to: 50, rate: 1 },
-    { from: 50, up_to: 80, rate: 0.8 },
-    { from: 80, up_to: 100, rate: 0.7 },
-    { from: 100, up_to: 150, rate: 0.6 },
-    { from: 150, up_to: 200, rate: 0.5 },
-    { from: 200, up_to: 250, rate: 0.45 },
-    { from: 250, up_to: 300, rate: 0.4 },
-    { from: 300, up_to: 350, rate: 0.38 },
-    { from: 350, up_to: 400, rate: 0.37 }
+    { from: 0, up_to: 10, price: 29 },
+    { from: 10, up_to: 30, price: 49 },
+    { from: 30, up_to: 70, price: 79 },
+    { from: 70, up_to: 120, price: 119 }
+  ];
+
+  const PORTAL_SUPPLEMENT_PRESET = [
+    'Bagage supplémentaire même trajet: +10 à +15 CHF',
+    'Bagage lourd 23 à 30 kg: +15 CHF',
+    'Créneau horaire précis: +15 CHF',
+    'Livraison express selon disponibilité: +40 à +60 CHF'
   ];
 
   function kmGridRowsFromConfig(kmPricing) {
@@ -277,7 +279,7 @@
     return tiers.map((row, index) => ({
       from: row.from != null && row.from !== '' ? Number(row.from) : (index ? Number(tiers[index - 1]?.up_to || 0) : 0),
       up_to: row.up_to != null && row.up_to !== '' ? Number(row.up_to) : '',
-      rate: Number(row.rate || 0)
+      price: Number(row.price ?? row.amount ?? row.fixed_price_chf ?? row.rate ?? 0)
     }));
   }
 
@@ -286,16 +288,16 @@
     for (let i = 0; i < 12; i++) {
       const fromEl = document.getElementById('kmgrid-from-' + i);
       const toEl = document.getElementById('kmgrid-to-' + i);
-      const rateEl = document.getElementById('kmgrid-rate-' + i);
-      if (!fromEl || !toEl || !rateEl) continue;
+      const priceEl = document.getElementById('kmgrid-price-' + i) || document.getElementById('kmgrid-rate-' + i);
+      if (!fromEl || !toEl || !priceEl) continue;
       const from = parseFloat(String(fromEl.value || '0').replace(',', '.'));
       const upTo = parseFloat(String(toEl.value || '').replace(',', '.'));
-      const rate = parseFloat(String(rateEl.value || '').replace(',', '.'));
-      if (!Number.isFinite(upTo) || !Number.isFinite(rate) || rate <= 0) continue;
+      const price = parseFloat(String(priceEl.value || '').replace(',', '.'));
+      if (!Number.isFinite(upTo) || !Number.isFinite(price) || price <= 0) continue;
       rows.push({
         from: Number.isFinite(from) ? from : (rows.length ? rows[rows.length - 1].up_to : 0),
         up_to: upTo,
-        rate
+        price
       });
     }
     return rows.sort((a, b) => Number(a.up_to) - Number(b.up_to));
@@ -303,16 +305,18 @@
 
   function buildKmPricingPayload(rows) {
     return {
-      mode: 'progressive',
+      mode: 'fixed_tier',
       km_only: true,
       service_match_required: true,
       default_profile: 'delivery',
       delivery_profile: 'delivery',
       pickup_profile: 'delivery',
+      preset: 'host_partner_baggage_2026',
+      supplements: PORTAL_SUPPLEMENT_PRESET,
       profiles: {
         delivery: {
-          label: 'Grille km Colixo',
-          mode: 'progressive',
+          label: 'Offre partenaire hôte',
+          mode: 'fixed_tier',
           km_only: true,
           tiers: rows
         }
@@ -322,13 +326,13 @@
 
   function renderKmGridInputs(rows) {
     const padded = rows.slice();
-    while (padded.length < 9) padded.push({ from: '', up_to: '', rate: '' });
-    while (padded.length < 12) padded.push({ from: '', up_to: '', rate: '' });
+    while (padded.length < 9) padded.push({ from: '', up_to: '', price: '' });
+    while (padded.length < 12) padded.push({ from: '', up_to: '', price: '' });
     return padded.map((row, index) => `
       <tr>
         <td><input id="kmgrid-from-${index}" type="number" min="0" step="1" value="${row.from ?? ''}" placeholder="0"></td>
         <td><input id="kmgrid-to-${index}" type="number" min="0" step="1" value="${row.up_to ?? ''}" placeholder="50"></td>
-        <td><input id="kmgrid-rate-${index}" type="number" min="0" step="0.01" value="${row.rate ?? ''}" placeholder="0.00"></td>
+        <td><input id="kmgrid-price-${index}" type="number" min="0" step="0.05" value="${row.price ?? ''}" placeholder="0.00"></td>
       </tr>
     `).join('');
   }
@@ -923,21 +927,25 @@
     const kmGridHtml = `<div class="client-list-card" style="margin-top:0">
       <div class="client-list-head" style="cursor:default">
         <div>
-          <div class="client-list-title"><i class="fas fa-route"></i> Grille tarif km par distance</div>
-          <div class="client-list-sub">Calcul progressif pour les services livraison / prise en charge : 88 km = 50 km au premier tarif, puis 30 km au tarif 50-80, puis 8 km au tarif 80-100. Le client voit seulement le résultat.</div>
+          <div class="client-list-title"><i class="fas fa-route"></i> Grille distance portail</div>
+          <div class="client-list-sub">Prix fixe selon la distance calculée : même ville jusqu’à 10 km, régional jusqu’à 30 km, Suisse romande jusqu’à 70 km, longue distance jusqu’à 120 km. Le client voit seulement le résultat.</div>
         </div>
         <span id="kmGridBadge" class="client-list-badge">${hasKmPricing ? 'Active portail' : 'Non enregistrée'}</span>
       </div>
       <div style="padding:12px 16px;display:grid;gap:10px;">
         <div style="overflow-x:auto">
           <table class="xls"><thead><tr>
-            <th>Depuis km</th><th>Jusqu’à km</th><th>CHF/km</th>
+            <th>Depuis km</th><th>Jusqu’à km</th><th>Prix CHF</th>
           </tr></thead><tbody>${renderKmGridInputs(kmGridRows)}</tbody></table>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-          <button class="btn btn-edit" onclick="fillDefaultKmGrid()"><i class="fas fa-table"></i> Remettre la grille Colixo</button>
-          <button class="btn btn-save" onclick="saveClientKmGrid('${clientId}')"><i class="fas fa-check"></i> Enregistrer la grille km</button>
-          <span style="color:var(--muted);font-size:12px;">La grille remplace le prix de base pour les services km. Les autres services restent au tarif fixe.</span>
+          <button class="btn btn-edit" onclick="fillDefaultKmGrid()"><i class="fas fa-table"></i> Remettre les tarifs hôte</button>
+          <button class="btn btn-save" onclick="saveClientKmGrid('${clientId}')"><i class="fas fa-check"></i> Enregistrer la grille portail</button>
+          <span style="color:var(--muted);font-size:12px;">La grille remplace le prix de base pour les services km. Les suppléments restent gérés dans les options client.</span>
+        </div>
+        <div style="color:var(--muted2);font-size:12px;line-height:1.5;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+          Suppléments prévus : bagage supplémentaire +10 à +15 CHF, bagage lourd 23-30 kg +15 CHF,
+          créneau horaire précis +15 CHF, express selon disponibilité +40 à +60 CHF.
         </div>
       </div>
     </div>`;
@@ -994,18 +1002,18 @@
     DEFAULT_KM_GRID.forEach((row, index) => {
       const fromEl = document.getElementById('kmgrid-from-' + index);
       const toEl = document.getElementById('kmgrid-to-' + index);
-      const rateEl = document.getElementById('kmgrid-rate-' + index);
+      const priceEl = document.getElementById('kmgrid-price-' + index) || document.getElementById('kmgrid-rate-' + index);
       if (fromEl) fromEl.value = row.from;
       if (toEl) toEl.value = row.up_to;
-      if (rateEl) rateEl.value = row.rate;
+      if (priceEl) priceEl.value = row.price;
     });
     for (let index = DEFAULT_KM_GRID.length; index < 12; index++) {
       const fromEl = document.getElementById('kmgrid-from-' + index);
       const toEl = document.getElementById('kmgrid-to-' + index);
-      const rateEl = document.getElementById('kmgrid-rate-' + index);
+      const priceEl = document.getElementById('kmgrid-price-' + index) || document.getElementById('kmgrid-rate-' + index);
       if (fromEl) fromEl.value = '';
       if (toEl) toEl.value = '';
-      if (rateEl) rateEl.value = '';
+      if (priceEl) priceEl.value = '';
     }
   };
 
@@ -1021,7 +1029,7 @@
         p_km_pricing: payload
       }));
       if (rpc.error) throw rpc.error;
-      toast('Grille km enregistrée pour le portail client.', 'info');
+      toast('Grille distance enregistrée pour le portail client.', 'info');
       await refreshClientTable(clientId);
     } catch(error) {
       try {
@@ -1030,7 +1038,7 @@
           ? await db.from('tarifs_clients').update({ km_pricing: payload, updated_at: new Date().toISOString() }).eq('id', existing.id)
           : await db.from('tarifs_clients').insert({ entreprise_id: clientId, nom_client: clientId, km_pricing: payload });
         if (res.error) throw res.error;
-        toast('Grille km enregistrée pour le portail client.', 'info');
+        toast('Grille distance enregistrée pour le portail client.', 'info');
         await refreshClientTable(clientId);
       } catch(fallbackError) {
         toast('Erreur: fonction SQL admin_set_client_km_pricing absente ou droits insuffisants. Appliquez le SQL 047_client_km_pricing_grid.sql.', 'err');
