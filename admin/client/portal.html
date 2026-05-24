@@ -353,6 +353,19 @@
         .formula-card.speed-24.selected{border-color:#ef4444;background:linear-gradient(135deg,rgba(239,68,68,.28),rgba(249,115,22,.08));}
         .formula-card.speed-48.selected{border-color:#3b82f6;background:linear-gradient(135deg,rgba(59,130,246,.26),rgba(14,165,233,.08));}
         .formula-card.speed-standard.selected{border-color:#22c55e;background:linear-gradient(135deg,rgba(34,197,94,.22),rgba(249,115,22,.07));}
+        .distance-tariff-panel{margin:14px 0 6px;display:none;}
+        .distance-tariff-panel.is-visible{display:block;}
+        .distance-tariff-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:10px;}
+        .distance-tariff-head strong{font-size:13px;color:var(--white);}
+        .distance-tariff-head span{font-size:11px;color:var(--muted);text-align:right;}
+        .distance-tariff-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+        .distance-tariff-card{background:rgba(43,45,60,.95);border:1.5px solid var(--border2);border-radius:13px;padding:13px 11px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between;transition:all .18s;}
+        .distance-tariff-card.active{border-color:var(--orange);background:linear-gradient(135deg,rgba(249,115,22,.2),rgba(255,255,255,.04));box-shadow:0 14px 28px rgba(0,0,0,.2);}
+        .distance-tariff-card.out{border-style:dashed;}
+        .distance-tariff-label{font-size:12px;line-height:1.25;color:#fff;font-weight:800;}
+        .distance-tariff-range{font-size:11px;color:var(--muted2);margin-top:5px;}
+        .distance-tariff-price{font-family:'Bebas Neue',cursive;font-size:22px;color:var(--green);letter-spacing:.3px;margin-top:10px;}
+        .distance-tariff-card.active .distance-tariff-price{color:#fed7aa;}
         .formula-badge{position:absolute;top:-10px;left:50%;transform:translateX(-50%);background:#f59e0b;color:#000;font-size:9px;font-weight:800;padding:3px 10px;border-radius:100px;text-transform:uppercase;white-space:nowrap;}
         .formula-icon{font-size:28px;margin-bottom:8px;}
         .formula-name{font-weight:700;font-size:15px;}
@@ -384,7 +397,8 @@
         .summary-total-row .summary-lbl{font-weight:700;font-size:15px;color:var(--white);}
         .summary-total-row .summary-val{font-size:26px;font-weight:900;color:#f59e0b;}
 
-        @media(max-width:600px){.formula-grid{grid-template-columns:1fr !important;}}
+        @media(max-width:760px){.distance-tariff-grid{grid-template-columns:repeat(2,1fr);}}
+        @media(max-width:600px){.formula-grid{grid-template-columns:1fr !important;}.distance-tariff-grid{grid-template-columns:1fr;}}
     </style>
 </head>
 <body>
@@ -544,6 +558,7 @@
               <div id="serviceGrid" class="formula-grid" style="grid-template-columns:repeat(3,1fr);">
                 <div class="formula-card selected" data-svc="__loading__"><div class="formula-icon">⏳</div><div class="formula-name">Chargement…</div></div>
               </div>
+              <div id="distanceTariffCards" class="distance-tariff-panel"></div>
 
               <div id="optionsContainer" style="margin-top:16px;"></div>
 
@@ -608,6 +623,7 @@
                   <div id="distanceResult" style="font-size:13px;color:var(--muted);"></div>
                 </div>
                 <div id="distanceOverage" style="display:none;margin-top:10px;padding:8px 12px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:8px;font-size:12px;color:var(--yellow);"></div>
+                <div id="distanceTariffCardsAddress" class="distance-tariff-panel"></div>
                 <div id="addressPriceEstimate" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border2);">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:800;">
                     <span style="color:var(--muted);font-size:12px;text-transform:uppercase;">Prix estimé</span>
@@ -1770,6 +1786,7 @@
 
     function updateServicePrices(){
         renderServiceButtons();
+        renderDistanceTariffCards();
         updateTarifDisplay();
         renderOptions();
         updateAbnBanner();
@@ -2149,6 +2166,105 @@
         const cfg = activeAbn?.km_pricing || activeAbn?.kmPricing || clientTarif?.km_pricing || null;
         if (!cfg || !cfg.profiles || typeof cfg.profiles !== 'object') return null;
         return cfg;
+    }
+
+    function getDistanceCardProfile() {
+        const config = getActiveKmTierConfig();
+        if (!config?.profiles) return null;
+        const preferredKey = config.delivery_profile || config.default_profile || 'delivery';
+        const profile = config.profiles[preferredKey] || Object.values(config.profiles)[0];
+        return profile ? { config, profile } : null;
+    }
+
+    function normalizeDistanceCards(profile) {
+        const labels = [
+            'Même ville ou zone proche',
+            'Trajet régional',
+            'Suisse romande',
+            'Longue distance romande'
+        ];
+        const tiers = Array.isArray(profile?.tiers) ? profile.tiers : [];
+        return tiers
+            .map((tier, index) => {
+                const previous = index ? Number(tiers[index - 1]?.up_to || 0) : 0;
+                return {
+                    label: tier.label || labels[index] || 'Tarif distance',
+                    from: tier.from != null && tier.from !== '' ? Number(tier.from) : previous,
+                    up_to: tier.up_to != null && tier.up_to !== '' ? Number(tier.up_to) : Infinity,
+                    price: Number(tier.price ?? tier.amount ?? tier.fixed_price_chf ?? tier.rate ?? 0)
+                };
+            })
+            .filter(card => card.price > 0 && (Number.isFinite(card.up_to) || card.up_to === Infinity))
+            .sort((a, b) => a.up_to - b.up_to);
+    }
+
+    function formatDistanceRange(card) {
+        if (card.up_to === Infinity) return `dès ${formatKmShort(card.from)} km`;
+        return card.from > 0 ? `${formatKmShort(card.from)}-${formatKmShort(card.up_to)} km` : `jusqu’à ${formatKmShort(card.up_to)} km`;
+    }
+
+    function formatKmShort(value) {
+        const n = Number(value || 0);
+        return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+    }
+
+    function formatCardChf(value) {
+        const n = Number(value || 0);
+        return Number.isInteger(n) ? `${n} CHF` : `${fmt(n)} CHF`;
+    }
+
+    function renderDistanceTariffCards() {
+        const targets = ['distanceTariffCards', 'distanceTariffCardsAddress']
+            .map(id => document.getElementById(id))
+            .filter(Boolean);
+        if (!targets.length) return;
+
+        const profileData = getDistanceCardProfile();
+        const cards = normalizeDistanceCards(profileData?.profile);
+        if (!cards.length) {
+            targets.forEach(target => {
+                target.classList.remove('is-visible');
+                target.innerHTML = '';
+            });
+            return;
+        }
+
+        const dist = Number(distanceKm);
+        const hasDistance = Number.isFinite(dist) && dist > 0;
+        const selectedIndex = hasDistance ? cards.findIndex(card => dist <= card.up_to) : -1;
+        const last = cards[cards.length - 1];
+        const outOfRange = hasDistance && selectedIndex < 0 && last?.up_to !== Infinity;
+        const status = hasDistance ? `${formatKmShort(dist)} km` : 'Sélection automatique après calcul distance';
+        const html = `
+          <div class="distance-tariff-head">
+            <strong>${escHtml(profileData?.profile?.label || 'Tarifs distance')}</strong>
+            <span>${escHtml(status)}</span>
+          </div>
+          <div class="distance-tariff-grid">
+            ${cards.map((card, index) => `
+              <div class="distance-tariff-card ${index === selectedIndex ? 'active' : ''}">
+                <div>
+                  <div class="distance-tariff-label">${escHtml(card.label)}</div>
+                  <div class="distance-tariff-range">${escHtml(formatDistanceRange(card))}</div>
+                </div>
+                <div class="distance-tariff-price">${escHtml(formatCardChf(card.price))}</div>
+              </div>
+            `).join('')}
+            ${outOfRange ? `
+              <div class="distance-tariff-card active out">
+                <div>
+                  <div class="distance-tariff-label">Offre sur demande</div>
+                  <div class="distance-tariff-range">au-delà de ${escHtml(formatKmShort(last.up_to))} km</div>
+                </div>
+                <div class="distance-tariff-price">Sur demande</div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+        targets.forEach(target => {
+            target.classList.add('is-visible');
+            target.innerHTML = html;
+        });
     }
 
     function getFieldValue(id) {
@@ -2586,6 +2702,7 @@
             document.getElementById('priceDetail').innerHTML = detailHtml;
             const addressDetailEl = document.getElementById('addressPriceDetail');
             if(addressDetailEl) addressDetailEl.innerHTML = detailHtml;
+            renderDistanceTariffCards();
             return 0;
         }
         const billableBaseTotal = kmOnlyPricing ? 0 : baseTotal;
@@ -2631,6 +2748,7 @@
         document.getElementById('priceDetail').innerHTML = detailHtml;
         const addressDetailEl = document.getElementById('addressPriceDetail');
         if(addressDetailEl) addressDetailEl.innerHTML = detailHtml;
+        renderDistanceTariffCards();
         return total;
     }
 
