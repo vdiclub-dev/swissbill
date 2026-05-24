@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <!-- colixo-build:20260524g -->
+    <!-- colixo-build:20260524h -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,8 +13,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../../config.js?v=20260524g"></script>
-    <script data-cfasync="false" src="../../js/auth.js?v=20260524g"></script>
+    <script data-cfasync="false" src="../../config.js?v=20260524h"></script>
+    <script data-cfasync="false" src="../../js/auth.js?v=20260524h"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -1757,7 +1757,7 @@
         const r=String(p?.ref || p?.tariff_code || '').trim().toUpperCase();
         const name=String(p?.nom || p?.name || '').toLowerCase();
         if(OPT_PREFIX.some(pfx=>r.startsWith(pfx))) return true;
-        return /(montage|assurance|cave|étage|etage|fragile|appel|retrait|nuit)/i.test(name);
+        return /(montage|assurance|cave|étage|etage|fragile|appel|retrait|nuit|bagage|lourd|créneau|creneau|horaire|supplément|supplement)/i.test(name);
     }
 
     function getOptIcon(ref){
@@ -1830,8 +1830,7 @@
     }
 
     function getAssignedProduits(){
-        const serviceRules = (clientTariffRules || [])
-          .filter(r => !isOptionProduct({ ref: r.tariff_code, nom: r.name }))
+        const ruleProducts = (clientTariffRules || [])
           .map(r => {
             const linkedProd = r.produit_id
                 ? (clientProduits || []).find(p => String(p.id) === String(r.produit_id))
@@ -1853,11 +1852,21 @@
                 _tariffRule: true
             };
           });
+        const ruleKeys = new Set(ruleProducts.flatMap(p => [
+            p.produit_id ? `p:${p.produit_id}` : null,
+            `r:${tariffExactRef(p.ref || p.nom)}`
+        ].filter(Boolean)));
+        const hasDistanceProfile = !!getDistanceCardProfile()?.profile;
         const optionProducts = clientProduits.filter(p => {
             const ov = clientPrixMap[String(p.id)];
-            return ov && ov.contrainte;
+            if(ov && ov.contrainte) return true;
+            return hasDistanceProfile && p?.actif !== false && isOptionProduct(p);
+        }).filter(p => {
+            const productKey = `p:${p.id}`;
+            const refKey = `r:${tariffExactRef(p.ref || p.nom)}`;
+            return !ruleKeys.has(productKey) && !ruleKeys.has(refKey);
         });
-        return serviceRules.concat(optionProducts);
+        return ruleProducts.concat(optionProducts);
     }
 
     function getAssignedProductById(id){
@@ -2965,8 +2974,8 @@
             return 0;
         }
         const billableBaseTotal = kmOnlyPricing ? 0 : baseTotal;
-        const billableOptionsTotal = kmOnlyPricing ? 0 : optionsTotal;
-        const billableNuitSuppl = kmOnlyPricing ? 0 : nuitSuppl;
+        const billableOptionsTotal = optionsTotal;
+        const billableNuitSuppl = nuitSuppl;
         const billableColisSup = kmOnlyPricing ? 0 : colisSup;
         const effectiveKmCost = distancePricing.mode === 'tiered' ? distancePricing.kmCost : kmCost;
         let subtotal = billableBaseTotal + billableOptionsTotal + billableNuitSuppl + effectiveKmCost + billableColisSup;
@@ -3000,8 +3009,8 @@
             if(distanceKm != null) detailParts.push(`${distanceKm} km`);
         }
         if(!kmOnlyPricing && colisSup > 0) detailParts.push(`Colis hors forfait +${fmt(colisSup)} CHF`);
-        if(!kmOnlyPricing && optLabels.length) detailParts.push(...optLabels);
-        if(!kmOnlyPricing && nuitSuppl) detailParts.push('Nuit +'+fmt(nuitSuppl)+' CHF');
+        if(optLabels.length) detailParts.push(...optLabels);
+        if(nuitSuppl) detailParts.push('Nuit +'+fmt(nuitSuppl)+' CHF');
         if(rabaisMontant>0) detailParts.push(`Rabais volume ${rabaisPct}% −${fmt(rabaisMontant)} CHF`);
         const detailHtml = detailParts.join(' · ');
         document.getElementById('priceDetail').innerHTML = detailHtml;
