@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <!-- colixo-build:20260524h -->
+    <!-- colixo-build:20260524i -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,8 +13,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../../config.js?v=20260524h"></script>
-    <script data-cfasync="false" src="../../js/auth.js?v=20260524h"></script>
+    <script data-cfasync="false" src="../../config.js?v=20260524i"></script>
+    <script data-cfasync="false" src="../../js/auth.js?v=20260524i"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -1048,27 +1048,6 @@
     const PORTAL_DISTANCE_SERVICE_REF = 'OFFRE_PARTENAIRE_HOTE';
     /** Poids max colis côté UI (tranches tarifaires 0 → 40 kg conservées côté calcul). */
     const PORTAL_MAX_COLIS_KG = 40;
-    const DEFAULT_PORTAL_KM_PRICING = {
-        mode: 'fixed_tier',
-        km_only: true,
-        service_match_required: false,
-        default_profile: 'delivery',
-        delivery_profile: 'delivery',
-        pickup_profile: 'delivery',
-        profiles: {
-            delivery: {
-                label: 'Offre partenaire hôte',
-                mode: 'fixed_tier',
-                km_only: true,
-                tiers: [
-                    { from: 0, up_to: 10, price: 29, label: 'Même ville ou zone proche' },
-                    { from: 10, up_to: 30, price: 49, label: 'Trajet régional' },
-                    { from: 30, up_to: 70, price: 79, label: 'Suisse romande' },
-                    { from: 70, up_to: 120, price: 119, label: 'Longue distance romande' }
-                ]
-            }
-        }
-    };
     function getPoidsMax(){
         // 1. poids_max depuis produits_tarif (clientProduits chargés au login)
         const prodsWithMax = (clientProduits||[]).filter(p => Number(p.poids_max||0) > 0);
@@ -2392,9 +2371,22 @@
 
     function getActiveKmTierConfig() {
         const activeAbn = Array.isArray(clientTarif?.abonnements) ? clientTarif.abonnements.find(a => a && a.actif) : null;
-        const cfg = activeAbn?.km_pricing || activeAbn?.kmPricing || clientTarif?.km_pricing || DEFAULT_PORTAL_KM_PRICING;
-        if (!cfg || !cfg.profiles || typeof cfg.profiles !== 'object') return DEFAULT_PORTAL_KM_PRICING;
+        const cfg = activeAbn?.km_pricing || activeAbn?.kmPricing || clientTarif?.km_pricing || null;
+        if (!isPortalKmPricingEnabled(cfg)) return null;
         return cfg;
+    }
+
+    function isPortalKmPricingEnabled(config) {
+        if (!config || !config.profiles || typeof config.profiles !== 'object') return false;
+        const profileLabel = normalizeCityName(`${config.label || ''} ${config.profiles?.delivery?.label || ''}`);
+        const isHostBaggagePreset =
+            config.preset === 'host_partner_baggage_2026' ||
+            profileLabel.includes('hote') ||
+            profileLabel.includes('bagage');
+        if (!isHostBaggagePreset) return true;
+        return config.portal_enabled === true ||
+            config.show_in_portal === true ||
+            config.enabled_for_client_portal === true;
     }
 
     function getDistanceCardProfile() {
