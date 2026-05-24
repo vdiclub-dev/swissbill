@@ -392,10 +392,22 @@
       '<td><input id="n-nom" type="text" placeholder="Nom du produit" /></td>' +
       '<td><input id="n-ref" type="text" placeholder="REF" /></td>' +
       '<td style="display:flex;gap:4px;align-items:center;"><input id="n-poids" type="number" step="0.1" min="0" value="0" style="width:58px;" title="Poids min" /><span style="color:var(--muted);font-size:11px;">–</span><input id="n-poidsmax" type="number" step="0.1" min="0" style="width:58px;" placeholder="∞" title="Poids max" /></td>' +
-      '<td><input id="n-prix" type="number" step="0.05" min="0" placeholder="0.00" /></td>' +
-      '<td><input id="n-incr" type="number" step="0.01" min="0" value="0" placeholder="0 = fixe" /></td>' +
+      '<td><input id="n-prix" type="number" step="0.05" min="0" placeholder="0.00" oninput="updatePoidsCalc()" /></td>' +
+      '<td><input id="n-incr" type="number" step="0.01" min="0" value="0" placeholder="0 = fixe" oninput="updatePoidsCalc()" /></td>' +
       '<td></td>' +
       '<td class="td-actions"><button class="btn btn-add" onclick="addProduit()"><i class="fas fa-plus"></i> Ajouter</button></td>' +
+    '</tr>' +
+    '<tr class="new-row" id="new-row-calc" style="display:none">' +
+      '<td colspan="3" style="padding:6px 14px;color:var(--muted);font-size:12px;">Calcul prix colis au poids :</td>' +
+      '<td colspan="2" style="padding:4px 8px;">' +
+        '<div style="display:flex;align-items:center;gap:6px;">' +
+          '<input id="n-calc-kg" type="number" step="0.1" min="0.1" placeholder="kg colis" style="width:80px;padding:6px 8px;border-radius:7px;border:1px solid var(--border2);background:var(--night3);color:var(--white);font-size:13px;" oninput="updatePoidsCalc()" />' +
+          '<span style="color:var(--muted);font-size:12px;">kg</span>' +
+          '<span style="color:var(--muted);font-size:12px;">→</span>' +
+          '<span id="n-calc-result" style="font-weight:800;color:var(--green);font-size:14px;font-family:\'Bebas Neue\',cursive;min-width:70px;">—</span>' +
+        '</div>' +
+      '</td>' +
+      '<td colspan="2" style="padding:4px 8px;color:var(--muted);font-size:11px;" id="n-calc-formula">base + variable × kg</td>' +
     '</tr>';
     tbody.innerHTML = html;
   }
@@ -423,17 +435,31 @@
   }
 
   function rowEdit(p) {
+    const hasIncr = Number(p.increment_par_kg || 0) > 0;
+    const calcDisplay = hasIncr ? '' : 'display:none;';
     return '<tr id="pr-' + p.id + '" style="background:rgba(59,130,246,.06)">' +
       '<td><input id="e-nom-'   + p.id + '" type="text"   value="' + esc(p.nom)        + '" /></td>' +
       '<td><input id="e-ref-'   + p.id + '" type="text"   value="' + esc(p.ref||'')    + '" /></td>' +
       '<td style="display:flex;gap:4px;align-items:center;"><input id="e-poids-' + p.id + '" type="number" step="0.1" min="0" value="' + p.poids_min + '" style="width:60px;" title="Poids min" /><span style="color:var(--muted);font-size:11px;">–</span><input id="e-poidsmax-' + p.id + '" type="number" step="0.1" min="0" value="' + (p.poids_max||'') + '" style="width:60px;" placeholder="∞" title="Poids max" /></td>' +
-      '<td><input id="e-prix-'  + p.id + '" type="number" step="0.05" min="0" value="' + p.prix      + '" placeholder="0 = gratuit" /></td>' +
-      '<td><input id="e-incr-'  + p.id + '" type="number" step="0.01" min="0" value="' + (p.increment_par_kg||0) + '" placeholder="0 = fixe" /></td>' +
+      '<td><input id="e-prix-'  + p.id + '" type="number" step="0.05" min="0" value="' + p.prix      + '" placeholder="0 = gratuit" oninput="updatePoidsCalc(\'e-' + p.id + '\')" /></td>' +
+      '<td><input id="e-incr-'  + p.id + '" type="number" step="0.01" min="0" value="' + (p.increment_par_kg||0) + '" placeholder="0 = fixe" oninput="updatePoidsCalc(\'e-' + p.id + '\')" /></td>' +
       '<td class="cell-actif"><input id="e-actif-' + p.id + '" type="checkbox"' + (p.actif ? ' checked' : '') + ' /></td>' +
       '<td class="td-actions"><div class="btn-group">' +
         '<button class="btn btn-save"   onclick="saveEdit(\'' + p.id + '\')"><i class="fas fa-check"></i> Sauver</button>' +
         '<button class="btn btn-cancel" onclick="cancelEdit(\'' + p.id + '\')">Annuler</button>' +
       '</div></td>' +
+    '</tr>' +
+    '<tr id="e-' + p.id + '-row-calc" style="background:rgba(59,130,246,.04);' + calcDisplay + '">' +
+      '<td colspan="3" style="padding:6px 14px;color:var(--muted);font-size:12px;">Calcul prix colis au poids :</td>' +
+      '<td colspan="2" style="padding:4px 8px;">' +
+        '<div style="display:flex;align-items:center;gap:6px;">' +
+          '<input id="e-' + p.id + '-calc-kg" type="number" step="0.1" min="0.1" placeholder="kg colis" style="width:80px;padding:6px 8px;border-radius:7px;border:1px solid var(--border2);background:var(--night3);color:var(--white);font-size:13px;" oninput="updatePoidsCalc(\'e-' + p.id + '\')" />' +
+          '<span style="color:var(--muted);font-size:12px;">kg</span>' +
+          '<span style="color:var(--muted);font-size:12px;">→</span>' +
+          '<span id="e-' + p.id + '-calc-result" style="font-weight:800;color:var(--green);font-size:14px;font-family:\'Bebas Neue\',cursive;min-width:70px;">—</span>' +
+        '</div>' +
+      '</td>' +
+      '<td colspan="2" style="padding:4px 8px;color:var(--muted);font-size:11px;" id="e-' + p.id + '-calc-formula">' + (hasIncr ? Number(p.increment_par_kg).toFixed(2) + ' × kg' : 'base + variable × kg') + '</td>' +
     '</tr>';
   }
 
@@ -1246,6 +1272,40 @@
     toast('Prix special retire.', 'info');
     await refreshClientTable(clientId);
   }
+
+  // ── Calculateur poids × variable ──
+  // prefix = 'n' (nouvelle ligne) ou 'e-{uuid}' (édition)
+  window.updatePoidsCalc = function(prefix) {
+    const isNew = !prefix || prefix === 'n';
+    const pfx = isNew ? 'n' : prefix;
+
+    const incrEl  = document.getElementById(pfx + '-incr');
+    const prixEl  = document.getElementById(pfx + '-prix');
+    const kgEl    = document.getElementById(pfx + '-calc-kg');
+    const result  = document.getElementById(pfx + '-calc-result');
+    const formula = document.getElementById(pfx + '-calc-formula');
+    const calcRow = isNew
+      ? document.getElementById('new-row-calc')
+      : document.getElementById(pfx + '-row-calc');
+
+    if (!incrEl || !calcRow) return;
+    const incr = parseFloat(incrEl.value) || 0;
+    if (incr <= 0) { calcRow.style.display = 'none'; return; }
+    calcRow.style.display = '';
+
+    const base = parseFloat(prixEl?.value) || 0;
+    const kg   = parseFloat(kgEl?.value)   || 0;
+    if (!result) return;
+
+    if (kg <= 0) {
+      result.textContent = '—';
+      if (formula) formula.textContent = (base > 0 ? base.toFixed(2) + ' + ' : '') + incr.toFixed(2) + ' × kg';
+      return;
+    }
+    const total = base + incr * kg;
+    result.textContent = 'CHF ' + total.toFixed(2);
+    if (formula) formula.textContent = (base > 0 ? base.toFixed(2) + ' + ' : '') + incr.toFixed(2) + ' × ' + kg.toFixed(1) + ' kg';
+  };
 
   // ── Init ──
   (async function() {
