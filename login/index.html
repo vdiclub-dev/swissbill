@@ -4,12 +4,12 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20260512d">
     <link rel="alternate icon" href="/favicon.ico?v=20260512d">
 <meta charset="UTF-8">
-    <!-- colixo-build:20260512d -->
+    <!-- colixo-build:20260524j -->
     <script>
     (function(){try{
       // Skip cache-busting redirect in native app (Capacitor WebView)
       if(navigator.userAgent.indexOf('ColixoApp')!==-1)return;
-      var BUILD='20260512d';
+        var BUILD='20260524j';
       try{
         if(localStorage.getItem('colixo_deploy')!==BUILD){
           localStorage.setItem('colixo_deploy',BUILD);
@@ -29,8 +29,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"></noscript>
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../config.js?v=20260519b"></script>
-    <script data-cfasync="false" src="../js/auth.js?v=20260519b"></script>
+    <script data-cfasync="false" src="../config.js?v=20260524j"></script>
+    <script data-cfasync="false" src="../js/auth.js?v=20260524j"></script>
     
     <style>
         :root {
@@ -127,6 +127,8 @@
 
         .code-hint{text-align:center;font-size:12px;color:var(--muted);margin-top:10px;line-height:1.6;}
         .code-hint strong{color:var(--muted2);}
+        .login-reset{display:block;margin:12px auto 0;background:transparent;border:none;color:var(--muted2);font:600 12px 'Outfit',sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+        .login-reset:hover,.login-reset:focus{color:var(--white);outline:none;}
 
         .login-tabs{display:flex;gap:0;margin-bottom:24px;background:var(--night3);border-radius:12px;padding:4px;border:1px solid var(--border2);}
         .login-tabs button{flex:1;padding:12px 14px;border:none;border-radius:10px;background:transparent;color:var(--muted);font-family:'Outfit',sans-serif;font-size:13px;font-weight:700;cursor:pointer;transition:background .2s,color .2s;}
@@ -216,6 +218,7 @@
         </div>
         <div class="code-hint">
             3 lettres, tiret, 4 chiffres · Le code reste masqué pendant la saisie.
+            <button type="button" class="login-reset" id="resetLoginState">Connexion bloquée sur Edge ? Réinitialiser</button>
         </div>
         <button type="submit" class="btn-submit">
             <i class="fas fa-arrow-right"></i> Accéder à mon espace
@@ -270,22 +273,33 @@
     }
     const db = window.SUPABASE_CLIENT;
 
-    if (new URLSearchParams(location.search).get('switch') === '1') {
-        (async function () {
-            try { await db.auth.signOut(); } catch (e) {}
-            try { localStorage.removeItem('colixo_user'); localStorage.removeItem('colixo_access_code'); } catch (e) {}
-            try { sessionStorage.removeItem('colixo_user'); sessionStorage.removeItem('colixo_access_code'); } catch (e) {}
-            try { document.cookie = "colixo_code=; max-age=0; path=/; SameSite=Strict"; } catch (e) {}
-        })();
-        return;
+    function clearLoginState() {
+        try {
+            if (typeof window.colixoClearAuthStorage === 'function') {
+                window.colixoClearAuthStorage();
+                return;
+            }
+        } catch (e) {}
+        try { localStorage.removeItem('colixo_user'); localStorage.removeItem('colixo_access_code'); } catch (e) {}
+        try { sessionStorage.removeItem('colixo_user'); sessionStorage.removeItem('colixo_access_code'); } catch (e) {}
+        try { document.cookie = "colixo_code=; max-age=0; path=/; SameSite=Strict"; } catch (e) {}
     }
 
-    if (new URLSearchParams(location.search).get('logout') === '1') {
+    var loginParams = new URLSearchParams(location.search);
+
+    if (loginParams.get('switch') === '1') {
+        try { db.auth.signOut().catch(function () {}); } catch (e) {}
+        clearLoginState();
+        loginParams.delete('switch');
+        loginParams.set('fresh', '1');
+        var cleanSwitchUrl = location.pathname + '?' + loginParams.toString() + location.hash;
+        history.replaceState(null, '', cleanSwitchUrl);
+    }
+
+    if (loginParams.get('logout') === '1') {
         (async function () {
             try { await db.auth.signOut(); } catch (e) {}
-            try { localStorage.removeItem('colixo_user'); localStorage.removeItem('colixo_access_code'); } catch (e) {}
-            try { sessionStorage.removeItem('colixo_user'); sessionStorage.removeItem('colixo_access_code'); } catch (e) {}
-            try { document.cookie = "colixo_code=; max-age=0; path=/; SameSite=Strict"; } catch (e) {}
+            clearLoginState();
             var hOut = (typeof window.colixoHref === 'function') ? window.colixoHref('/index.html') : '../index.html';
             window.location.replace(hOut);
         })();
@@ -325,6 +339,18 @@
     }
     document.getElementById('tabConnexion').addEventListener('click', function () { showLoginTab('login'); });
     document.getElementById('tabInscription').addEventListener('click', function () { showLoginTab('register'); });
+    document.getElementById('resetLoginState').addEventListener('click', async function () {
+        clearError();
+        showLoad();
+        try { await db.auth.signOut(); } catch (e) {}
+        clearLoginState();
+        hideLoad();
+        toast('success', 'Connexion réinitialisée. Retapez votre code.');
+        codeInputRaw.value = '';
+        renderCodeInput();
+        codeInput.focus();
+        history.replaceState(null, '', location.pathname + '?fresh=1' + location.hash);
+    });
     if (new URLSearchParams(window.location.search).get('register') === '1') {
         showLoginTab('register');
     }
