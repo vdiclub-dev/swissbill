@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <!-- colixo-build:20260525a -->
+    <!-- colixo-build:20260525b -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,8 +13,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../../config.js?v=20260525a"></script>
-    <script data-cfasync="false" src="../../js/auth.js?v=20260525a"></script>
+    <script data-cfasync="false" src="../../config.js?v=20260525b"></script>
+    <script data-cfasync="false" src="../../js/auth.js?v=20260525b"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -1107,9 +1107,16 @@
             + '<div style="font-size:12px;line-height:1.5;color:var(--muted2);background:rgba(232,49,26,.08);border:1px solid rgba(232,49,26,.22);border-radius:10px;padding:12px;margin:14px 0;">'
             + msg.replace(/</g,'&lt;').replace(/>/g,'&gt;')
             + '</div>'
-            + '<a class="btn-login" style="display:block;text-decoration:none;" href="' + h('/login/index.html?switch=1') + '">Se reconnecter</a>'
+            + '<button type="button" class="btn-login" style="display:block;text-decoration:none;" onclick="repairPortalLogin()">Réparer la connexion</button>'
+            + '<a class="btn-login" style="display:block;text-decoration:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);margin-top:10px;" href="' + h('/login/index.html?switch=1&fresh=1&_cb=' + Date.now()) + '">Se reconnecter</a>'
             + '</div></div>';
     }
+    window.repairPortalLogin = function(){
+        try { if (typeof window.colixoClearAuthStorage === 'function') window.colixoClearAuthStorage(); } catch(e) {}
+        try { localStorage.clear(); } catch(e) {}
+        try { sessionStorage.clear(); } catch(e) {}
+        window.location.replace(h('/login/index.html?switch=1&fresh=1&_cb=' + Date.now()));
+    };
     function escHtml(value){
         return String(value ?? '').replace(/[&<>"']/g, ch => ({
             '&':'&amp;',
@@ -4755,6 +4762,7 @@
         const dashRole = document.getElementById('dashRole');
         if(dashRole) dashRole.textContent = roleLabels[currentUserRole] || 'Client';
         showScreen('Portal');
+        markPortalStartupReady();
         renderWizardColis();
         renderDistanceTariffCards();
         initPickupToggle();
@@ -4800,18 +4808,35 @@
         if(expEmailEl) expEmailEl.value = client.email || '';
     }
     let startupDone = false;
-    const startupTimer = setTimeout(() => {
+    let startupTimer = null;
+    function markPortalStartupReady(){
+        startupDone = true;
+        if(startupTimer) clearTimeout(startupTimer);
+    }
+    startupTimer = setTimeout(() => {
         if (startupDone) return;
-        showGateError(new Error('Connexion trop longue. Edge garde probablement une ancienne session ou bloque le stockage. Cliquez sur "Se reconnecter", puis retapez votre code.'));
-    }, 16000);
+        const gate = document.getElementById('screenGate');
+        if(!gate || !gate.classList.contains('active')) return;
+        const sub = gate.querySelector('.login-sub');
+        if(sub) sub.textContent = 'Connexion en cours... Edge peut prendre plus de temps.';
+        const box = gate.querySelector('.login-box');
+        if(box && !document.getElementById('portalRepairBtn')){
+            const btn = document.createElement('button');
+            btn.id = 'portalRepairBtn';
+            btn.type = 'button';
+            btn.className = 'btn-login';
+            btn.textContent = 'Réparer la connexion';
+            btn.style.marginTop = '16px';
+            btn.onclick = window.repairPortalLogin;
+            box.appendChild(btn);
+        }
+    }, 25000);
     checkSession()
         .then(() => {
-            startupDone = true;
-            clearTimeout(startupTimer);
+            markPortalStartupReady();
         })
         .catch(error => {
-            startupDone = true;
-            clearTimeout(startupTimer);
+            markPortalStartupReady();
             showGateError(error);
         });
     
