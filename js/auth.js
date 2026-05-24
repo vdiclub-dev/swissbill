@@ -144,7 +144,11 @@
     var db = getDb();
     if (!db) return null;
     try {
-      var res = await db.rpc("login_with_code", { p_code: code });
+      var res = await withTimeout(
+        db.rpc("login_with_code", { p_code: code }),
+        AUTH_TIMEOUT_MS,
+        "Connexion par code trop longue."
+      );
       if (res.error || !res.data) { clearLegacyCodeCookie(); return null; }
       var profile = firstRow(res.data);
       if (!profile || profile.actif === false) { clearLegacyCodeCookie(); return null; }
@@ -283,6 +287,7 @@
     var opts = options || {};
     var routeRoles = normalizeRoles(opts.roles);
     var legacyRoles = normalizeRoles(opts.legacyRoles);
+    var allRoles = legacyRoles.concat(routeRoles.filter(function(r) { return legacyRoles.indexOf(r) === -1; }));
     var legacyUser = readLegacyUser();
 
     if (legacyUser && legacyRoles.length && legacyRoles.indexOf(legacyUser.role) !== -1) {
@@ -290,15 +295,34 @@
         var legacyCtx = await loadLegacyProfile(legacyRoles);
         if (legacyCtx && legacyCtx.profile) return legacyCtx;
       } catch (e) {
-        clearLegacyUser();
+        var cookieCtxAfterLegacyError = await autoReloginFromCookie(allRoles);
+        if (cookieCtxAfterLegacyError) return cookieCtxAfterLegacyError;
+        if (!/trop longue|timeout|network|fetch/i.test(String(e && e.message ? e.message : e))) {
+          clearLegacyUser();
+        }
       }
     }
+
+    // Edge peut bloquer une ancienne session Supabase. Si un code Colixo est
+    // encore présent en cookie, il est plus fiable pour ouvrir le portail.
+    var cookieCtxBeforeSession = await autoReloginFromCookie(allRoles);
+    if (cookieCtxBeforeSession) return cookieCtxBeforeSession;
 
     if (opts.skipSupabaseSession === true) {
       return null;
     }
 
-    var sessionCtx = await getVerifiedSession();
+    var sessionCtx;
+    try {
+      sessionCtx = await getVerifiedSession();
+    } catch (sessionError) {
+      var cookieCtxAfterSessionError = await autoReloginFromCookie(allRoles);
+      if (cookieCtxAfterSessionError) return cookieCtxAfterSessionError;
+      if (/trop longue|timeout|ancienne session|edge/i.test(String(sessionError && sessionError.message ? sessionError.message : sessionError))) {
+        return null;
+      }
+      throw sessionError;
+    }
     if (sessionCtx.authUser) {
       var profileCtx = await loadProfileFromAuth(sessionCtx.authUser);
       var profile = profileCtx.profile;
@@ -356,7 +380,6 @@
 
     // Cookie fallback: Edge privacy settings can wipe localStorage between sessions.
     // If a cookie code exists, silently re-authenticate without asking the user.
-    var allRoles = legacyRoles.concat(routeRoles.filter(function(r) { return legacyRoles.indexOf(r) === -1; }));
     var cookieCtx = await autoReloginFromCookie(allRoles);
     if (cookieCtx) return cookieCtx;
 
