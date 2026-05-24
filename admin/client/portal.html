@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <!-- colixo-build:20260524e -->
+    <!-- colixo-build:20260524f -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,8 +13,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../../config.js?v=20260524e"></script>
-    <script data-cfasync="false" src="../../js/auth.js?v=20260524e"></script>
+    <script data-cfasync="false" src="../../config.js?v=20260524f"></script>
+    <script data-cfasync="false" src="../../js/auth.js?v=20260524f"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -2455,6 +2455,10 @@
 
     function getKmTierProfile(config) {
         if (!config?.profiles) return null;
+        const fixedKey = getFixedTierProfileKey(config);
+        if (fixedKey && config.profiles[fixedKey]) {
+            return { key: fixedKey, profile: config.profiles[fixedKey] };
+        }
         const serviceProfileKey = getSelectedKmProfileKey(config);
         if (serviceProfileKey && config.profiles[serviceProfileKey]) {
             return { key: serviceProfileKey, profile: config.profiles[serviceProfileKey] };
@@ -2479,6 +2483,20 @@
         }
         const fallbackProfile = config.profiles[defaultKey] || Object.values(config.profiles)[0];
         return fallbackProfile ? { key: defaultKey, profile: fallbackProfile } : null;
+    }
+
+    function getFixedTierProfileKey(config) {
+        if (!config?.profiles) return null;
+        const preferredKey = config.delivery_profile || config.default_profile || 'delivery';
+        const preferredProfile = config.profiles[preferredKey];
+        if (
+            config.preset === 'host_partner_baggage_2026' ||
+            config.mode === 'fixed_tier' ||
+            preferredProfile?.mode === 'fixed_tier'
+        ) {
+            return preferredProfile ? preferredKey : Object.keys(config.profiles)[0];
+        }
+        return null;
     }
 
     function calculateTieredKmCost(distance, tiers, mode = 'progressive') {
@@ -2820,6 +2838,18 @@
         }
 
         const kmOnlyPricing = distancePricing.mode === 'tiered' && distancePricing.kmOnly;
+        if (kmOnlyPricing && distanceKm == null) {
+            const pendingLabel = 'Après distance';
+            const pendingDetail = 'Calculez la distance pour afficher le prix estimé.';
+            document.getElementById('totalPrice').textContent = pendingLabel;
+            const addressTotalEl = document.getElementById('addressTotalPrice');
+            if(addressTotalEl) addressTotalEl.textContent = pendingLabel;
+            document.getElementById('priceDetail').innerHTML = pendingDetail;
+            const addressDetailEl = document.getElementById('addressPriceDetail');
+            if(addressDetailEl) addressDetailEl.innerHTML = pendingDetail;
+            renderDistanceTariffCards();
+            return 0;
+        }
         if (distancePricing.outOfRange) {
             const totalLabel = 'Sur demande';
             document.getElementById('totalPrice').textContent = totalLabel;

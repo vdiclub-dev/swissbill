@@ -80,7 +80,7 @@ with preset as (
   select jsonb_build_object(
     'mode', 'fixed_tier',
     'km_only', true,
-    'service_match_required', true,
+    'service_match_required', false,
     'default_profile', 'delivery',
     'delivery_profile', 'delivery',
     'pickup_profile', 'delivery',
