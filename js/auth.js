@@ -90,6 +90,44 @@
     } catch (e) {}
   }
 
+  function readLoginHandoff(maxAgeMs) {
+    try {
+      var raw = window.name || '';
+      if (raw.indexOf('COLIXO_LOGIN:') !== 0) return null;
+      var payload = JSON.parse(raw.slice('COLIXO_LOGIN:'.length));
+      if (!payload || !payload.profile || !payload.profile.id) return null;
+      var age = Date.now() - Number(payload.ts || 0);
+      if (maxAgeMs && (!Number.isFinite(age) || age > maxAgeMs)) {
+        window.name = '';
+        return null;
+      }
+      return payload;
+    } catch (e) {
+      try { window.name = ''; } catch (err) {}
+      return null;
+    }
+  }
+
+  function contextFromLoginHandoff(allowedRoles) {
+    var handoff = readLoginHandoff(10 * 60 * 1000);
+    if (!handoff) return null;
+    var profile = handoff.profile;
+    if (!profile || profile.actif === false) return null;
+    var allowed = normalizeRoles(allowedRoles);
+    if (allowed.length && allowed.indexOf(profile.role) === -1) return null;
+    syncLegacyUser(Object.assign({}, profile, { code: handoff.code || profile.code }), true);
+    return {
+      session: null,
+      authUser: null,
+      profile: profile,
+      userId: profile.id,
+      role: profile.role,
+      isLegacy: true,
+      mismatch: false,
+      profileLookup: "handoff"
+    };
+  }
+
   function syncLegacyUser(profile, sessionOnly) {
     if (!profile || !profile.id) return;
     var code = profile.code_usr || profile.code || profile.code_acces || profile.code_connexion || getLegacyCode() || null;
@@ -121,6 +159,10 @@
       var raw2 = sessionStorage.getItem("colixo_user");
       if (raw2) return JSON.parse(raw2);
     } catch (e) {}
+    var handoff = readLoginHandoff(10 * 60 * 1000);
+    if (handoff && handoff.profile) {
+      return Object.assign({}, handoff.profile, { code: handoff.code || handoff.profile.code || null });
+    }
     return null;
   }
 
@@ -129,6 +171,10 @@
     var code = legacyUser && (legacyUser.code || legacyUser.code_usr || legacyUser.code_acces || legacyUser.code_connexion);
     if (!code) { try { code = localStorage.getItem("colixo_access_code"); } catch (e) {} }
     if (!code) { try { code = sessionStorage.getItem("colixo_access_code"); } catch (e) {} }
+    if (!code) {
+      var handoff = readLoginHandoff(10 * 60 * 1000);
+      code = handoff && handoff.code;
+    }
     if (!code) { code = getLegacyCodeCookie(); }
     return code ? String(code).trim().toUpperCase() : null;
   }
@@ -288,6 +334,8 @@
     var routeRoles = normalizeRoles(opts.roles);
     var legacyRoles = normalizeRoles(opts.legacyRoles);
     var allRoles = legacyRoles.concat(routeRoles.filter(function(r) { return legacyRoles.indexOf(r) === -1; }));
+    var handoffCtx = contextFromLoginHandoff(allRoles);
+    if (handoffCtx) return handoffCtx;
     var legacyUser = readLegacyUser();
 
     if (legacyUser && legacyRoles.length && legacyRoles.indexOf(legacyUser.role) !== -1) {
