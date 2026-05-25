@@ -86,6 +86,7 @@ with preset as (
     'pickup_profile', 'delivery',
     'preset', 'host_partner_baggage_2026',
     'portal_enabled', false,
+    'show_tariff_cards', false,
     'supplements', jsonb_build_array(
       'Bagage supplémentaire même trajet: +10 à +15 CHF',
       'Bagage lourd 23 à 30 kg: +15 CHF',

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <!-- colixo-build:20260525c -->
+    <!-- colixo-build:20260525d -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
@@ -13,8 +13,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
-    <script data-cfasync="false" src="../../config.js?v=20260525c"></script>
-    <script data-cfasync="false" src="../../js/auth.js?v=20260525c"></script>
+    <script data-cfasync="false" src="../../config.js?v=20260525d"></script>
+    <script data-cfasync="false" src="../../js/auth.js?v=20260525d"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -458,7 +458,7 @@
                     <div class="home-eyebrow">Portail client Colixo</div>
                     <div class="home-title">Que voulez-vous faire aujourd’hui ?</div>
                     <p class="home-text">Accédez rapidement aux actions importantes : créer un transport, importer vos commandes, suivre vos expéditions ou vérifier vos tarifs.</p>
-                    <div id="homeDistanceTariffCards" class="distance-tariff-panel is-visible">
+                    <div id="homeDistanceTariffCards" class="distance-tariff-panel">
                         <div class="distance-tariff-head">
                             <strong>Offre partenaire hôte</strong>
                             <span>Tarifs disponibles dans le portail client</span>
@@ -592,7 +592,7 @@
               </div>
 
               <div class="form-section">⚡ Choisissez votre formule</div>
-              <div id="distanceTariffCards" class="distance-tariff-panel is-visible">
+              <div id="distanceTariffCards" class="distance-tariff-panel">
                 <div class="distance-tariff-head">
                   <strong>Offre partenaire hôte</strong>
                   <span>Sélection automatique après calcul distance</span>
@@ -695,7 +695,7 @@
                   <div id="distanceResult" style="font-size:13px;color:var(--muted);"></div>
                 </div>
                 <div id="distanceOverage" style="display:none;margin-top:10px;padding:8px 12px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:8px;font-size:12px;color:var(--yellow);"></div>
-                <div id="distanceTariffCardsAddress" class="distance-tariff-panel is-visible">
+                <div id="distanceTariffCardsAddress" class="distance-tariff-panel">
                   <div class="distance-tariff-head">
                     <strong>Offre partenaire hôte</strong>
                     <span>Sélection automatique après calcul distance</span>
@@ -1578,8 +1578,27 @@
         if(!el) return;
         const poids = colisList.length ? (colisList[0].poids || 1) : 1;
         const pool = getAssignedProduits().filter(p=>!isOptionProduct(p));
+        const distanceProfileData = getDistanceCardProfile();
+        const kmOnlyWithoutCards = Boolean(distanceProfileData?.config?.km_only) && !shouldShowDistanceTariffCards(distanceProfileData);
+        if(kmOnlyWithoutCards){
+            selectedService = PORTAL_DISTANCE_SERVICE_REF;
+            el.innerHTML = `
+                <div class="home-tariff-main">
+                    <div>
+                        <div class="home-tariff-eyebrow">Tarif client</div>
+                        <div class="home-tariff-name">${escHtml(distanceProfileData.profile?.label || 'Tarif distance')}</div>
+                        <div class="home-tariff-meta">Le montant s’affiche après calcul de la distance.</div>
+                    </div>
+                    <div class="home-tariff-price">Après distance<span>Prix estimé</span></div>
+                </div>
+                <div class="home-tariff-actions">
+                    <button type="button" onclick="selectPortalDistanceOffer(true)"><i class="fas fa-plus"></i> Saisir une expédition</button>
+                </div>
+            `;
+            return;
+        }
         if(!pool.length){
-            const distanceProfile = getDistanceCardProfile()?.profile;
+            const distanceProfile = distanceProfileData?.profile;
             if(distanceProfile){
                 selectedService = PORTAL_DISTANCE_SERVICE_REF;
                 el.innerHTML = `
@@ -1934,9 +1953,19 @@
         const grid=document.getElementById('serviceGrid');
         if(!grid) return;
         const pool=getAssignedProduits().filter(p=>!isOptionProduct(p));
+        const distanceProfileData = getDistanceCardProfile();
         const hideKmPrices = Boolean(getActiveKmTierConfig()?.km_only);
+        if(hideKmPrices && !shouldShowDistanceTariffCards(distanceProfileData)){
+            selectedService = PORTAL_DISTANCE_SERVICE_REF;
+            grid.style.gridTemplateColumns='1fr';
+            grid.innerHTML=`<div style="color:var(--muted2);font-size:13px;padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--night3);">
+                Tarif distance actif · le prix final s’affiche après calcul des km.
+            </div>`;
+            renderHomeTariffSummary();
+            return;
+        }
         if(!pool.length){
-            const distanceProfile = getDistanceCardProfile()?.profile;
+            const distanceProfile = distanceProfileData?.profile;
             if(distanceProfile){
                 selectedService = PORTAL_DISTANCE_SERVICE_REF;
                 grid.style.gridTemplateColumns='1fr';
@@ -2448,6 +2477,16 @@
         return profile ? { config, profile } : null;
     }
 
+    function shouldShowDistanceTariffCards(profileData) {
+        const config = profileData?.config || {};
+        const profile = profileData?.profile || {};
+        return config.show_tariff_cards === true ||
+            config.show_cards === true ||
+            config.display_tariff_cards === true ||
+            profile.show_tariff_cards === true ||
+            profile.show_cards === true;
+    }
+
     function normalizeDistanceCards(profile) {
         const labels = [
             'Même ville ou zone proche',
@@ -2492,6 +2531,13 @@
         if (!targets.length) return;
 
         const profileData = getDistanceCardProfile();
+        if (!shouldShowDistanceTariffCards(profileData)) {
+            targets.forEach(target => {
+                target.classList.remove('is-visible');
+                target.innerHTML = '';
+            });
+            return;
+        }
         const cards = normalizeDistanceCards(profileData?.profile);
         if (!cards.length) {
             targets.forEach(target => {
