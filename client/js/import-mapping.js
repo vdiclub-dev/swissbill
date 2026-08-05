@@ -197,7 +197,7 @@
     };
   }
 
-  window.ColixoImportMapping = {
+  var api = {
     FIELD_LABELS: FIELD_LABELS,
     REQUIRED_FIELDS: REQUIRED_FIELDS,
     normalizeHeader: normalizeHeader,
@@ -206,4 +206,11 @@
     applyMapping: applyMapping,
     validateMapping: validateMapping
   };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (typeof window !== "undefined") {
+    window.ColixoImportMapping = api;
+  }
 })();
