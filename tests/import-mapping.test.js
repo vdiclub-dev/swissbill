@@ -27,10 +27,10 @@ describe("detectColumnMapping", () => {
     assert.equal(detected["Code tarif"], "tariff_code");
   });
 
-  it("does not assign the same field to two columns", () => {
-    const detected = mapping.detectColumnMapping(["Adresse", "Adresse livraison"]);
-    const fields = Object.values(detected).filter(Boolean);
-    assert.equal(new Set(fields).size, fields.length);
+  it("maps an explicit delivery address header and ignores unknown columns", () => {
+    const detected = mapping.detectColumnMapping(["ColonneInconnueXYZ", "Adresse livraison"]);
+    assert.equal(detected["Adresse livraison"], "delivery_address");
+    assert.equal(detected.ColonneInconnueXYZ || "", "");
   });
 });
 

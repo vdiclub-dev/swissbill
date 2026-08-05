@@ -80,12 +80,12 @@ describe("calculateTieredKmCost", () => {
     assert.equal(calc.maxDistance, 80);
   });
 
-  it("accepts price as rate fallback only outside fixed_tier", () => {
+  it("treats bare price as km rate in single_rate, but as flat amount in fixed_tier", () => {
     const tiers = [{ from: 0, up_to: 50, price: 1.8 }];
     const single = km.calculateTieredKmCost(10, tiers, "single_rate");
-    assert.equal(single.cost, 18);
+    assert.equal(single.cost, 18); // 10 km × 1.8
     const fixed = km.calculateTieredKmCost(10, tiers, "fixed_tier");
-    assert.equal(fixed.cost, 18);
+    assert.equal(fixed.cost, 1.8); // flat tier amount, not rate × km
   });
 
   it("handles invalid inputs safely", () => {
