@@ -38,7 +38,7 @@ All authenticated pages require a Supabase session. The Supabase anon key is in 
 ### Lint / Test / Build
 
 - **Lint**: No linter is configured in this repo. You can optionally run an HTML validator or use browser DevTools console to check for JS errors.
-- **Tests**: No automated test framework is present.
+- **Tests**: Pure JS helpers under `js/` and `client/js/` are covered by Node’s built-in test runner. Run `npm test` (executes `tests/**/*.test.js`). No browser/e2e framework is present.
 - **Build**: No build step — files are served directly as static assets.
 
 ### Production hosting (Vercel)
