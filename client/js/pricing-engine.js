@@ -289,7 +289,7 @@
     };
   }
 
-  window.ColixoPricingEngine = {
+  var api = {
     loadClientTariffRules: loadClientTariffRules,
     loadClientSpecialOptions: loadClientSpecialOptions,
     selectTariffRule: selectTariffRule,
@@ -297,4 +297,11 @@
     calculateFuelSurcharge: calculateFuelSurcharge,
     buildPricingDetails: buildPricingDetails
   };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (typeof window !== "undefined") {
+    window.ColixoPricingEngine = api;
+  }
 })();
