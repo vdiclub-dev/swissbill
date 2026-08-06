@@ -2,6 +2,10 @@
   "use strict";
 
   var AUTH_TIMEOUT_MS = (typeof window !== 'undefined' && window.AUTH_TIMEOUT_MS) || 8000;
+  var AuthHelpers = (typeof window !== "undefined" && window.ColixoAuthHelpers) || null;
+  if (!AuthHelpers && typeof require === "function") {
+    try { AuthHelpers = require("./auth-helpers.js"); } catch (e) { AuthHelpers = null; }
+  }
 
   function withTimeout(promise, ms, message) {
     var timer;
@@ -26,21 +30,24 @@
   }
 
   function normalizeRoles(roles) {
+    if (AuthHelpers) return AuthHelpers.normalizeRoles(roles);
     return Array.isArray(roles) ? roles.filter(Boolean) : [];
   }
 
   function roleHome(role) {
-    var routes = {
-      super_admin: "/admin/dashboard.html",
-      admin: "/admin/dashboard.html",
-      chauffeur: "/admin/driver-app.html",
-      magasinier: "/magasinier/dashboard.html",
-      client: "/admin/client/portal.html",
-      gestionnaire: "/admin/client/portal.html",
-      comptable: "/admin/client/portal.html",
-      sous_utilisateur: "/admin/client/portal.html"
-    };
-    return href(routes[role] || "/admin/client/portal.html");
+    var path = AuthHelpers
+      ? AuthHelpers.roleHomePath(role)
+      : ({
+          super_admin: "/admin/dashboard.html",
+          admin: "/admin/dashboard.html",
+          chauffeur: "/admin/driver-app.html",
+          magasinier: "/magasinier/dashboard.html",
+          client: "/admin/client/portal.html",
+          gestionnaire: "/admin/client/portal.html",
+          comptable: "/admin/client/portal.html",
+          sous_utilisateur: "/admin/client/portal.html"
+        })[role] || "/admin/client/portal.html";
+    return href(path);
   }
 
   /* ── Cookie helpers (survives localStorage clear by Edge privacy settings) ── */
@@ -86,11 +93,22 @@
   function writeLoginHandoff(profile, code) {
     if (!profile) return;
     try {
-      window.name = 'COLIXO_LOGIN:' + JSON.stringify({ profile: profile, code: code, ts: Date.now() });
+      if (AuthHelpers) {
+        window.name = AuthHelpers.serializeLoginHandoff(profile, code, Date.now());
+      } else {
+        window.name = 'COLIXO_LOGIN:' + JSON.stringify({ profile: profile, code: code, ts: Date.now() });
+      }
     } catch (e) {}
   }
 
   function readLoginHandoff(maxAgeMs) {
+    if (AuthHelpers) {
+      var parsed = AuthHelpers.parseLoginHandoff(window.name || '', maxAgeMs, Date.now());
+      if (parsed.clear) {
+        try { window.name = ''; } catch (e) {}
+      }
+      return parsed.payload;
+    }
     try {
       var raw = window.name || '';
       if (raw.indexOf('COLIXO_LOGIN:') !== 0) return null;
@@ -109,13 +127,24 @@
   }
 
   function contextFromLoginHandoff(allowedRoles) {
-    var handoff = readLoginHandoff(10 * 60 * 1000);
+    var maxAge = AuthHelpers ? AuthHelpers.LOGIN_HANDOFF_MAX_AGE_MS : 10 * 60 * 1000;
+    var handoff = readLoginHandoff(maxAge);
     if (!handoff) return null;
     var profile = handoff.profile;
-    if (!profile || profile.actif === false) return null;
-    var allowed = normalizeRoles(allowedRoles);
-    if (allowed.length && allowed.indexOf(profile.role) === -1) return null;
+    if (AuthHelpers) {
+      if (!AuthHelpers.isHandoffProfileAllowed(profile, allowedRoles)) return null;
+    } else {
+      if (!profile || profile.actif === false) return null;
+      var allowed = normalizeRoles(allowedRoles);
+      if (allowed.length && allowed.indexOf(profile.role) === -1) return null;
+    }
     syncLegacyUser(Object.assign({}, profile, { code: handoff.code || profile.code }), true);
+    if (AuthHelpers) {
+      var ctx = AuthHelpers.buildHandoffAuthContext(profile, handoff.code || profile.code);
+      if (!ctx) return null;
+      delete ctx.code;
+      return ctx;
+    }
     return {
       session: null,
       authUser: null,
@@ -176,6 +205,7 @@
       code = handoff && handoff.code;
     }
     if (!code) { code = getLegacyCodeCookie(); }
+    if (AuthHelpers) return AuthHelpers.normalizeAccessCode(code);
     return code ? String(code).trim().toUpperCase() : null;
   }
 
@@ -333,7 +363,9 @@
     var opts = options || {};
     var routeRoles = normalizeRoles(opts.roles);
     var legacyRoles = normalizeRoles(opts.legacyRoles);
-    var allRoles = legacyRoles.concat(routeRoles.filter(function(r) { return legacyRoles.indexOf(r) === -1; }));
+    var allRoles = AuthHelpers
+      ? AuthHelpers.mergeAuthRoles(legacyRoles, routeRoles)
+      : legacyRoles.concat(routeRoles.filter(function(r) { return legacyRoles.indexOf(r) === -1; }));
     var handoffCtx = contextFromLoginHandoff(allRoles);
     if (handoffCtx) return handoffCtx;
     var legacyUser = readLegacyUser();
@@ -345,7 +377,10 @@
       } catch (e) {
         var cookieCtxAfterLegacyError = await autoReloginFromCookie(allRoles);
         if (cookieCtxAfterLegacyError) return cookieCtxAfterLegacyError;
-        if (!/trop longue|timeout|network|fetch/i.test(String(e && e.message ? e.message : e))) {
+        var retriable = AuthHelpers
+          ? AuthHelpers.isRetriableLegacyError(e)
+          : /trop longue|timeout|network|fetch/i.test(String(e && e.message ? e.message : e));
+        if (!retriable) {
           clearLegacyUser();
         }
       }
@@ -366,7 +401,10 @@
     } catch (sessionError) {
       var cookieCtxAfterSessionError = await autoReloginFromCookie(allRoles);
       if (cookieCtxAfterSessionError) return cookieCtxAfterSessionError;
-      if (/trop longue|timeout|ancienne session|edge/i.test(String(sessionError && sessionError.message ? sessionError.message : sessionError))) {
+      var softFailure = AuthHelpers
+        ? AuthHelpers.isSoftSessionFailure(sessionError)
+        : /trop longue|timeout|ancienne session|edge/i.test(String(sessionError && sessionError.message ? sessionError.message : sessionError));
+      if (softFailure) {
         return null;
       }
       throw sessionError;
@@ -522,7 +560,12 @@
   window.colixoStoreLegacyLogin = function (profile, code) {
     writeLoginHandoff(profile, code);
     var saved = syncLegacyUser(Object.assign({}, profile || {}, { code: code || getLegacyCode() }), true);
-    if (code) saved = setSessionItem("colixo_access_code", String(code).trim().toUpperCase()) || saved;
+    if (code) {
+      var normalized = AuthHelpers
+        ? AuthHelpers.normalizeAccessCode(code)
+        : String(code).trim().toUpperCase();
+      if (normalized) saved = setSessionItem("colixo_access_code", normalized) || saved;
+    }
   };
   window.colixoGetAuthContext = colixoGetAuthContext;
   window.colixoRequireRoute = colixoRequireRoute;

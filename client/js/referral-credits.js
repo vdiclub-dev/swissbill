@@ -62,11 +62,18 @@
     };
   }
 
-  window.ColixoReferralCredits = {
+  var api = {
     loadClientRewardCredits: loadClientRewardCredits,
     calculateTotalCredits: calculateTotalCredits,
     calculateAvailableCredits: calculateAvailableCredits,
     calculateUsedCredits: calculateUsedCredits,
     simulateInvoiceCreditDeduction: simulateInvoiceCreditDeduction
   };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (typeof window !== "undefined") {
+    window.ColixoReferralCredits = api;
+  }
 })();
