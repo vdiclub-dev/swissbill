@@ -4,38 +4,41 @@ let DELIVERY_SPEED_OPTIONS = [
   { id: "express", label: "Express" }
 ];
 
-const POSTE_COMPARISON_TARIFFS = [
-  {
-    id: "economique",
-    label: "Economique",
-    tiers: [
-      { label: "Jusqu’à 2 kg", maxWeight: 2, price: 9.00 },
-      { label: "Jusqu’à 10 kg", maxWeight: 10, price: 12.00 },
-      { label: "Jusqu’à 30 kg", maxWeight: 30, price: 21.00 },
-      { label: "Encombrant", maxWeight: Infinity, price: 31.00 }
-    ]
-  },
-  {
-    id: "priority",
-    label: "PostPac Priority",
-    tiers: [
-      { label: "Jusqu’à 2 kg", maxWeight: 2, price: 10.50 },
-      { label: "Jusqu’à 10 kg", maxWeight: 10, price: 13.50 },
-      { label: "Jusqu’à 30 kg", maxWeight: 30, price: 22.50 },
-      { label: "Encombrant", maxWeight: Infinity, price: 32.50 }
-    ]
-  },
-  {
-    id: "express",
-    label: "Express",
-    tiers: [
-      { label: "Jusqu’à 2 kg", maxWeight: 2, price: 17.00 },
-      { label: "Jusqu’à 10 kg", maxWeight: 10, price: 23.00 },
-      { label: "Jusqu’à 30 kg", maxWeight: 30, price: 29.00 },
-      { label: "Encombrant", maxWeight: Infinity, price: 38.00 }
-    ]
-  }
-];
+const PosteComparison = window.ColixoPosteComparison || null;
+const POSTE_COMPARISON_TARIFFS = PosteComparison
+  ? PosteComparison.POSTE_COMPARISON_TARIFFS
+  : [
+    {
+      id: "economique",
+      label: "Economique",
+      tiers: [
+        { label: "Jusqu’à 2 kg", maxWeight: 2, price: 9.00 },
+        { label: "Jusqu’à 10 kg", maxWeight: 10, price: 12.00 },
+        { label: "Jusqu’à 30 kg", maxWeight: 30, price: 21.00 },
+        { label: "Encombrant", maxWeight: Infinity, price: 31.00 }
+      ]
+    },
+    {
+      id: "priority",
+      label: "PostPac Priority",
+      tiers: [
+        { label: "Jusqu’à 2 kg", maxWeight: 2, price: 10.50 },
+        { label: "Jusqu’à 10 kg", maxWeight: 10, price: 13.50 },
+        { label: "Jusqu’à 30 kg", maxWeight: 30, price: 22.50 },
+        { label: "Encombrant", maxWeight: Infinity, price: 32.50 }
+      ]
+    },
+    {
+      id: "express",
+      label: "Express",
+      tiers: [
+        { label: "Jusqu’à 2 kg", maxWeight: 2, price: 17.00 },
+        { label: "Jusqu’à 10 kg", maxWeight: 10, price: 23.00 },
+        { label: "Jusqu’à 30 kg", maxWeight: 30, price: 29.00 },
+        { label: "Encombrant", maxWeight: Infinity, price: 38.00 }
+      ]
+    }
+  ];
 
 let simulatorMap = null;
 let simulatorLayer = null;
@@ -261,6 +264,14 @@ function displaySimulationResult(result) {
 }
 
 function calculatePosteComparison(billableWeight, colixoPrice, tariff) {
+  if (PosteComparison) {
+    return PosteComparison.calculatePosteComparison(
+      billableWeight,
+      colixoPrice,
+      tariff,
+      POSTE_COMPARISON_TARIFFS
+    );
+  }
   const selectedPosteTariffId = getComparablePosteTariffId(tariff);
   const references = POSTE_COMPARISON_TARIFFS.map(posteTariff => {
     const tier = getPosteTierForWeight(billableWeight, posteTariff);
@@ -281,6 +292,7 @@ function calculatePosteComparison(billableWeight, colixoPrice, tariff) {
 }
 
 function getComparablePosteTariffId(tariff) {
+  if (PosteComparison) return PosteComparison.getComparablePosteTariffId(tariff);
   const value = `${tariff?.id || ""} ${tariff?.label || ""}`.toLowerCase();
   if (value.includes("express")) return "express";
   if (value.includes("prio") || value.includes("24")) return "priority";
@@ -288,10 +300,12 @@ function getComparablePosteTariffId(tariff) {
 }
 
 function getPosteTierForWeight(weightKg, posteTariff) {
+  if (PosteComparison) return PosteComparison.getPosteTierForWeight(weightKg, posteTariff);
   return posteTariff.tiers.find(tier => weightKg <= tier.maxWeight) || posteTariff.tiers[posteTariff.tiers.length - 1];
 }
 
 function roundToFiveCents(amount) {
+  if (PosteComparison) return PosteComparison.roundToFiveCents(amount);
   return Math.round(amount * 20) / 20;
 }
 
