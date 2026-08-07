@@ -22,12 +22,14 @@
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260521a"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260521a"></script>
+    <script data-cfasync="false" src="../js/driver-qr.js?v=20260807a"></script>
+    <script data-cfasync="false" src="../js/parcel-loading-order.js?v=20260807a"></script>
     <script data-cfasync="false" src="../push-manager.js?v=20260508b"></script>
     <script src="workflow.js?v=20260508b"></script>
     <script src="realtime.js?v=20260508b"></script>
     <script src="signature-pad.js?v=20260508b"></script>
     <script src="driver-pod.js?v=20260508b"></script>
-    <script src="parcel-logistics.js?v=20260521a"></script>
+    <script src="parcel-logistics.js?v=20260807a"></script>
     <style>
         :root {
             --red:     #e8311a;
@@ -2124,6 +2126,9 @@
     }
 
     function parseDriverQrPayload(raw) {
+        if (window.ColixoDriverQr && typeof window.ColixoDriverQr.parseDriverQrPayload === 'function') {
+            return window.ColixoDriverQr.parseDriverQrPayload(raw);
+        }
         const text = String(raw || '').trim();
         if (!text) return null;
 
@@ -2138,14 +2143,16 @@
             }
         } catch (e) {}
 
-        try {
-            const url = new URL(text);
-            return {
-                id: url.searchParams.get('id') || url.searchParams.get('order_id') || url.searchParams.get('transport_id') || null,
-                orderNumber: url.searchParams.get('order') || url.searchParams.get('order_number') || url.searchParams.get('num') || null,
-                raw: text
-            };
-        } catch (e) {}
+        if (/^https?:\/\//i.test(text)) {
+            try {
+                const url = new URL(text);
+                return {
+                    id: url.searchParams.get('id') || url.searchParams.get('order_id') || url.searchParams.get('transport_id') || null,
+                    orderNumber: url.searchParams.get('order') || url.searchParams.get('order_number') || url.searchParams.get('num') || null,
+                    raw: text
+                };
+            } catch (e) {}
+        }
 
         const direct = text.match(/^(?:order|commande|colis|id)\s*[:#-]?\s*(.+)$/i);
         const token = direct ? direct[1].trim() : text;

@@ -112,10 +112,23 @@
     }
 
     function calculateLoadingOrder(routeStops, options){
+        var shared = window.ColixoParcelLoadingOrder;
+        if(shared && typeof shared.calculateLoadingOrder === 'function'){
+            var route = (options && options.route) || {};
+            return shared.calculateLoadingOrder(routeStops, options).map(function(o){
+                return Object.assign({}, o, {
+                    color_hex: colorFor(o, route),
+                    service_level: serviceLevel(o),
+                    logistics_zone: zoneCode(o, route),
+                    zone_code: o.zone_code || o.destination_zone_code || zoneCode(o, route)
+                });
+            });
+        }
+
         options = options || {};
-        var route = options.route || {};
-        var mode = options.mode || route.optimization_mode || route.type_optimisation || 'regional';
-        var stops = normalizeStops(routeStops, route);
+        var fallbackRoute = options.route || {};
+        var mode = options.mode || fallbackRoute.optimization_mode || fallbackRoute.type_optimisation || 'regional';
+        var stops = normalizeStops(routeStops, fallbackRoute);
         var ordered;
 
         if(mode === 'manual'){
@@ -138,13 +151,13 @@
 
         var totalStops = ordered.length;
         return ordered.map(function(o, idx){
-            var zone = zoneCode(o, route);
+            var zone = zoneCode(o, fallbackRoute);
             return Object.assign({}, o, {
                 stop_number: idx + 1,
                 loading_order: totalStops - idx,
                 logistics_zone: zone,
                 zone_code: o.zone_code || o.destination_zone_code || zone,
-                color_hex: colorFor(o, route),
+                color_hex: colorFor(o, fallbackRoute),
                 service_level: serviceLevel(o),
                 distance_from_base_km: o._distance_from_base >= 0 ? Math.round(o._distance_from_base * 10) / 10 : null
             });
@@ -152,6 +165,19 @@
     }
 
     function groupParcelsByStop(routeStops){
+        var shared = window.ColixoParcelLoadingOrder;
+        if(shared && typeof shared.groupParcelsByStop === 'function'){
+            return shared.groupParcelsByStop(routeStops).map(function(group){
+                group.parcels = (group.parcels || []).map(function(p){
+                    return Object.assign({}, p, {
+                        parcel_id: ref(p.order)+'-'+String(p.index).padStart(2,'0'),
+                        scan_token: tokenFor(p.order, p.index)
+                    });
+                });
+                return group;
+            });
+        }
+
         var groups = {};
         (routeStops || []).forEach(function(o){
             var key = stopKey(o);
