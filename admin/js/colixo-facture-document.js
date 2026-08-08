@@ -23,7 +23,11 @@
         return parseFloat(v || 0).toFixed(2);
     }
 
+    const SwissQrBill = (typeof window !== 'undefined' && window.ColixoSwissQrBill) || {};
     function splitStreetAndBuilding(address) {
+        if (SwissQrBill.splitStreetAndBuilding) {
+            return SwissQrBill.splitStreetAndBuilding(address);
+        }
         const value = String(address || '').trim();
         if (!value) return { street: '', building: '' };
         const m = value.match(/^(.*?)(?:\s+)(\d[\dA-Za-z\-\/]*)$/);
@@ -31,6 +35,7 @@
         return { street: m[1].trim().slice(0, 70), building: m[2].trim().slice(0, 16) };
     }
     function buildQRRef(numero) {
+        if (SwissQrBill.buildQRRef) return SwissQrBill.buildQRRef(numero);
         const seed = (numero || '').replace(/\D/g, '').slice(-26).padStart(26, '0');
         const digits = /[1-9]/.test(seed) ? seed : `${seed.slice(0, 25)}1`;
         const table = [0,9,4,6,8,2,7,1,3,5];
@@ -46,17 +51,41 @@
         const qrRef = buildQRRef(f.numero || f.id || `FAC-${new Date().getFullYear()}-0001`);
         try {
             await loadQRLib();
-            const spcData = [
-                'SPC','0200','1',
-                'CH953000529114788940K',
-                'S','Didier Gysling', (creditor.street||'Yvonand').substring(0,70), (creditor.building||'').substring(0,16), '1462','Yvonand','CH',
-                '','','','','','','',
-                fmt(f.montant_ttc),'CHF',
-                'S', (ent.nom||'').substring(0,70), (debtor.street||ent.adresse||'').substring(0,70), (debtor.building||'').substring(0,16),
-                (ent.npa||'').substring(0,16), (ent.ville||'').substring(0,35), 'CH',
-                'QRR', qrRef, ('Facture '+f.numero).substring(0,140),
-                'EPD',''
-            ].join('\n');
+            const spcData = SwissQrBill.buildSwissQrPayload
+                ? SwissQrBill.buildSwissQrPayload({
+                    iban: 'CH953000529114788940K',
+                    creditor: {
+                        name: 'Didier Gysling',
+                        street: creditor.street || 'Yvonand',
+                        building: creditor.building || '',
+                        npa: '1462',
+                        ville: 'Yvonand',
+                        pays: 'CH'
+                    },
+                    debtor: {
+                        name: ent.nom || '',
+                        street: debtor.street || ent.adresse || '',
+                        building: debtor.building || '',
+                        npa: ent.npa || '',
+                        ville: ent.ville || '',
+                        pays: 'CH'
+                    },
+                    amount: f.montant_ttc,
+                    reference: qrRef,
+                    message: 'Facture ' + f.numero,
+                    requireDebtor: true
+                })
+                : [
+                    'SPC','0200','1',
+                    'CH953000529114788940K',
+                    'S','Didier Gysling', (creditor.street||'Yvonand').substring(0,70), (creditor.building||'').substring(0,16), '1462','Yvonand','CH',
+                    '','','','','','','',
+                    fmt(f.montant_ttc),'CHF',
+                    'S', (ent.nom||'').substring(0,70), (debtor.street||ent.adresse||'').substring(0,70), (debtor.building||'').substring(0,16),
+                    (ent.npa||'').substring(0,16), (ent.ville||'').substring(0,35), 'CH',
+                    'QRR', qrRef, ('Facture '+f.numero).substring(0,140),
+                    'EPD',''
+                ].join('\n');
             if(typeof QRCode !== 'undefined') {
                 const tmpDiv = document.createElement('div');
                 tmpDiv.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
