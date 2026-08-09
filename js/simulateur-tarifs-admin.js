@@ -1,7 +1,8 @@
 (function () {
   "use strict";
 
-  const SERVICE_OPTIONS = [
+  const Helpers = window.ColixoSimulateurTarifsHelpers || {};
+  const SERVICE_OPTIONS = Helpers.SERVICE_OPTIONS || [
     { value: "eco", label: "Eco 48h" },
     { value: "priority", label: "Priority 24h" },
     { value: "express", label: "Express" }
@@ -180,19 +181,17 @@
       const label = document.getElementById(`tariff-label-${index}`)?.value.trim() || "";
       const rawCode = document.getElementById(`tariff-code-${index}`)?.value || "";
       const service = document.getElementById(`tariff-service-${index}`)?.value || "";
-      let code = slugify(rawCode || label);
+      const code = typeof Helpers.ensureUniqueCode === "function"
+        ? Helpers.ensureUniqueCode(rawCode, label, usedCodes)
+        : "";
 
       if (!label) throw new Error(`Ligne ${index + 1}: nom obligatoire.`);
       if (!code) throw new Error(`Ligne ${index + 1}: code automatique impossible. Modifiez le nom.`);
-      if (!SERVICE_OPTIONS.some(option => option.value === service)) throw new Error(`Ligne ${index + 1}: service invalide.`);
-
-      const baseCode = code;
-      let suffix = 2;
-      while (usedCodes.has(code)) {
-        code = `${baseCode}_${suffix}`;
-        suffix += 1;
+      if (!(typeof Helpers.isValidServiceType === "function"
+        ? Helpers.isValidServiceType(service)
+        : SERVICE_OPTIONS.some(option => option.value === service))) {
+        throw new Error(`Ligne ${index + 1}: service invalide.`);
       }
-      usedCodes.add(code);
 
       return {
         id: tariff.id,
@@ -212,6 +211,7 @@
   }
 
   function normalizeTariff(row) {
+    if (typeof Helpers.normalizeTariff === "function") return Helpers.normalizeTariff(row);
     return {
       id: row.id || null,
       code: row.code || "",
@@ -229,6 +229,7 @@
   }
 
   function toDbPayload(row) {
+    if (typeof Helpers.toDbPayload === "function") return Helpers.toDbPayload(row);
     return {
       code: row.code,
       label: row.label,
@@ -269,29 +270,8 @@
   }
 
   function formatSaveError(error) {
-    const message = String(error?.message || error || "");
-    if (message.includes("pricing_simulator_tariffs_code_key") || message.includes("duplicate key")) {
-      return "Ce nom ou ce code tarif existe déjà. Laissez le code vide, ou choisissez un nom plus précis.";
-    }
-    if (message.includes("row-level security") || message.includes("permission denied")) {
-      return "Supabase bloque l’enregistrement. Exécutez le SQL 051 puis reconnectez-vous à l’admin.";
-    }
-    if (message.includes("Service tarif invalide")) {
-      return "Choisissez Eco, Priority ou Express dans la colonne Service.";
-    }
-    if (message.includes("Nom tarif obligatoire")) {
-      return "Le nom du tarif est obligatoire.";
-    }
-    return message || "Impossible de sauvegarder les tarifs.";
-  }
-
-  function slugify(value) {
-    return String(value || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, "_")
-      .replace(/^_+|_+$/g, "");
+    if (typeof Helpers.formatSaveError === "function") return Helpers.formatSaveError(error);
+    return String(error?.message || error || "Impossible de sauvegarder les tarifs.");
   }
 
   function formatInputNumber(value) {

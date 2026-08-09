@@ -15,6 +15,7 @@
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../../config.js?v=20260525e"></script>
     <script data-cfasync="false" src="../../js/auth.js?v=20260525e"></script>
+    <script data-cfasync="false" src="../../js/portal-order-total.js?v=20260809a"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -1790,7 +1791,8 @@
         {refs:['VIG','VIGN','VINO'],     icon:'🍷'},
     ];
 
-    const OPT_PREFIX = ['OPT','SUP','OPTION'];
+    const PortalOrderTotal = window.ColixoPortalOrderTotal || {};
+    const OPT_PREFIX = PortalOrderTotal.OPT_PREFIX || ['OPT','SUP','OPTION'];
     const OPT_ICON_MAP = [
         {refs:['OPT_NUIT','OPT_N','SUP_N'],   icon:'🌙'},
         {refs:['OPT_TEL','OPT_PHONE'],         icon:'📞'},
@@ -1803,6 +1805,9 @@
     ];
 
     function isOptionProduct(p){
+        if (typeof PortalOrderTotal.isOptionProduct === 'function') {
+            return PortalOrderTotal.isOptionProduct(p);
+        }
         const r=String(p?.ref || p?.tariff_code || '').trim().toUpperCase();
         const name=String(p?.nom || p?.name || '').toLowerCase();
         if(OPT_PREFIX.some(pfx=>r.startsWith(pfx))) return true;
@@ -3122,16 +3127,30 @@
             renderDistanceTariffCards();
             return 0;
         }
-        const billableBaseTotal = kmOnlyPricing ? 0 : baseTotal;
-        const billableOptionsTotal = optionsTotal;
-        const billableNuitSuppl = nuitSuppl;
-        const billableColisSup = kmOnlyPricing ? 0 : colisSup;
         const effectiveKmCost = distancePricing.mode === 'tiered' ? distancePricing.kmCost : kmCost;
-        let subtotal = billableBaseTotal + billableOptionsTotal + billableNuitSuppl + effectiveKmCost + billableColisSup;
-
         const rabaisPct = Number(clientTarif?.rabais_volume_pct||0);
-        const rabaisMontant = rabaisPct > 0 ? subtotal * rabaisPct / 100 : 0;
-        let total = subtotal - rabaisMontant;
+        const composed = typeof PortalOrderTotal.composePortalOrderTotal === 'function'
+            ? PortalOrderTotal.composePortalOrderTotal({
+                kmOnlyPricing,
+                baseTotal,
+                optionsTotal,
+                nuitSuppl,
+                colisSup,
+                kmCost: effectiveKmCost,
+                rabaisPct
+            })
+            : null;
+        const billableBaseTotal = composed ? composed.billableBaseTotal : (kmOnlyPricing ? 0 : baseTotal);
+        const billableOptionsTotal = composed ? composed.billableOptionsTotal : optionsTotal;
+        const billableNuitSuppl = composed ? composed.billableNuitSuppl : nuitSuppl;
+        const billableColisSup = composed ? composed.billableColisSup : (kmOnlyPricing ? 0 : colisSup);
+        let subtotal = composed
+            ? composed.subtotal
+            : (billableBaseTotal + billableOptionsTotal + billableNuitSuppl + effectiveKmCost + billableColisSup);
+        const rabaisMontant = composed
+            ? composed.rabaisMontant
+            : (rabaisPct > 0 ? subtotal * rabaisPct / 100 : 0);
+        let total = composed ? composed.total : (subtotal - rabaisMontant);
 
         const totalText = fmt(total) + ' CHF';
         document.getElementById('totalPrice').textContent = totalText;
