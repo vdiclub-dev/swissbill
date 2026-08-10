@@ -8,6 +8,8 @@
   <script data-cfasync="false" src="/js/supabase.min.js"></script>
   <script data-cfasync="false" src="../config.js?v=20260524b"></script>
   <script data-cfasync="false" src="../js/auth.js?v=20260524b"></script>
+  <script data-cfasync="false" src="../js/km-grid-payload.js?v=20260810a"></script>
+  <script data-cfasync="false" src="../js/variable-tariff-calc.js?v=20260810a"></script>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
   <style>
@@ -259,14 +261,15 @@
     return Object.assign({ p_admin_id: profile.id, p_code: adminCode }, extra || {});
   }
 
-  const DEFAULT_KM_GRID = [
+  const KmGridPayload = window.ColixoKmGridPayload || {};
+  const DEFAULT_KM_GRID = KmGridPayload.DEFAULT_KM_GRID || [
     { from: 0, up_to: 10, price: 29 },
     { from: 10, up_to: 30, price: 49 },
     { from: 30, up_to: 70, price: 79 },
     { from: 70, up_to: 120, price: 119 }
   ];
 
-  const PORTAL_SUPPLEMENT_PRESET = [
+  const PORTAL_SUPPLEMENT_PRESET = KmGridPayload.PORTAL_SUPPLEMENT_PRESET || [
     'Bagage supplémentaire même trajet: +10 à +15 CHF',
     'Bagage lourd 23 à 30 kg: +15 CHF',
     'Créneau horaire précis: +15 CHF',
@@ -274,6 +277,9 @@
   ];
 
   function kmGridRowsFromConfig(kmPricing) {
+    if (typeof KmGridPayload.kmGridRowsFromConfig === 'function') {
+      return KmGridPayload.kmGridRowsFromConfig(kmPricing, DEFAULT_KM_GRID);
+    }
     const profile = kmPricing?.profiles?.delivery || kmPricing?.profiles?.pickup || Object.values(kmPricing?.profiles || {})[0];
     const tiers = Array.isArray(profile?.tiers) && profile.tiers.length ? profile.tiers : DEFAULT_KM_GRID;
     return tiers.map((row, index) => ({
@@ -304,6 +310,13 @@
   }
 
   function buildKmPricingPayload(rows) {
+    if (typeof KmGridPayload.buildKmPricingPayload === 'function') {
+      return KmGridPayload.buildKmPricingPayload(rows, {
+        supplements: PORTAL_SUPPLEMENT_PRESET,
+        label: 'Offre partenaire hôte',
+        preset: 'host_partner_baggage_2026'
+      });
+    }
     return {
       mode: 'fixed_tier',
       km_only: true,
@@ -1304,6 +1317,28 @@
     const base = parseFloat(prixEl?.value) || 0;
     const kg   = parseFloat(kgEl?.value)   || 0;
     if (!result) return;
+
+    const VariableTariffCalc = window.ColixoVariableTariffCalc || {};
+    if (typeof VariableTariffCalc.calculateVariableTariff === 'function') {
+      const calcResult = VariableTariffCalc.calculateVariableTariff({
+        base,
+        incrementPerKg: incr,
+        weightKg: kg,
+        quantity: 1
+      });
+      if (!calcResult.ready) {
+        result.textContent = '—';
+        if (formula && typeof VariableTariffCalc.formatVariableTariffFormula === 'function') {
+          formula.textContent = VariableTariffCalc.formatVariableTariffFormula(calcResult);
+        }
+        return;
+      }
+      result.textContent = 'CHF ' + calcResult.total.toFixed(2);
+      if (formula && typeof VariableTariffCalc.formatVariableTariffFormula === 'function') {
+        formula.textContent = VariableTariffCalc.formatVariableTariffFormula(calcResult);
+      }
+      return;
+    }
 
     if (kg <= 0) {
       result.textContent = '—';
