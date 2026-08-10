@@ -1,4 +1,17 @@
-(function () {
+/**
+ * CSV error report helpers for Excel/CSV import flows.
+ * Dual-export for browser pages and Node unit tests.
+ */
+(function (root, factory) {
+  "use strict";
+  var api = factory();
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (root) {
+    root.ColixoCsvErrorReport = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
   function csvCell(value) {
@@ -10,6 +23,7 @@
   function generateErrorCsv(errors) {
     var rows = [["ligne", "reference", "champ", "message", "valeur"]];
     (errors || []).forEach(function (err) {
+      err = err || {};
       rows.push([
         err.rowNumber || "",
         err.reference || "",
@@ -33,8 +47,9 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
-  window.ColixoCsvErrorReport = {
+  return {
+    csvCell: csvCell,
     generateErrorCsv: generateErrorCsv,
     downloadErrorCsv: downloadErrorCsv
   };
-})();
+});
