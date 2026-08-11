@@ -562,7 +562,7 @@
     };
   }
 
-  window.BrimotTool = {
+  var api = {
     DEFAULT_CONFIG: Object.freeze(Object.assign({}, DEFAULT_CONFIG)),
     DEFAULT_SERVICE_CATALOG: Object.freeze(cloneDefaultCatalog()),
     loadConfig: loadConfig,
@@ -572,6 +572,7 @@
     loadServiceCatalog: loadServiceCatalog,
     saveServiceCatalog: saveServiceCatalog,
     resetServiceCatalog: resetServiceCatalog,
+    estimateBase: estimateBase,
     computeEstimate: computeEstimate,
     formatCHF: formatCHF,
     loadHistory: loadHistory,
@@ -581,4 +582,11 @@
     toNumber: toNumber,
     round2: round2
   };
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (typeof globalThis !== "undefined") {
+    globalThis.BrimotTool = api;
+  }
 })();
