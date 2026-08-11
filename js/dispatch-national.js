@@ -1,6 +1,8 @@
 (function(){
     'use strict';
 
+    var Priority = (typeof globalThis !== 'undefined' && globalThis.ColixoDispatchNationalPriority) || {};
+
     var db = null;
     var state = {
         orders: [],
@@ -84,8 +86,14 @@
     }
     function ref(o){ return o.order_number || o.external_reference || String(o.id || '').slice(0,8).toUpperCase(); }
     function todayIso(){ return new Date().toISOString().slice(0,10); }
-    function parseDate(v){ return v ? new Date(v) : new Date(); }
-    function service(o){ return String(o.service_level || o.service_type || o.speed || '48h').toLowerCase().replace('standard','48h').replace('prio','24h').replace('priority','24h'); }
+    function parseDate(v){
+        return typeof Priority.parseDate === 'function' ? Priority.parseDate(v) : (v ? new Date(v) : new Date());
+    }
+    function service(o){
+        return typeof Priority.normalizeServiceLevel === 'function'
+            ? Priority.normalizeServiceLevel(o)
+            : String(o.service_level || o.service_type || o.speed || '48h').toLowerCase().replace('standard','48h').replace('priority','24h').replace('prio','24h');
+    }
     function qty(o){ var q=parseInt(o.parcel_count || o.quantity || o.nb_colis || 1,10); return isFinite(q)&&q>0?q:1; }
     function weight(o){ var n=parseFloat(o.weight_kg || o.weight || 0); return isFinite(n)?n:0; }
     function pickupQty(p){ var q=parseInt(p.estimated_parcels || p.parcel_count || 1,10); return isFinite(q)&&q>0?q:1; }
@@ -170,12 +178,14 @@
         return r;
     }
     function nextBusinessDay(date){
+        if (typeof Priority.nextBusinessDay === 'function') return Priority.nextBusinessDay(date);
         var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
         d.setDate(d.getDate()+1);
         while(d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate()+1);
         return d;
     }
     function addBusinessHours(date, hours){
+        if (typeof Priority.addBusinessHours === 'function') return Priority.addBusinessHours(date, hours);
         var d = new Date(date);
         d.setHours(18,0,0,0);
         if(hours <= 24) return d;
@@ -199,6 +209,9 @@
     }
 
     function normalizeSwissPostcode(value){
+        if (typeof Priority.normalizeSwissPostcode === 'function') {
+            return Priority.normalizeSwissPostcode(value);
+        }
         var m = String(value || '').match(/\b([1-9]\d{3})\b/);
         return m ? m[1] : null;
     }
@@ -229,6 +242,9 @@
     }
 
     function calculateLatestDeliveryDate(order){
+        if (typeof Priority.calculateLatestDeliveryDate === 'function') {
+            return Priority.calculateLatestDeliveryDate(order);
+        }
         var pickup = parseDate(order.pickup_date || order.created_at || Date.now());
         var start = nextBusinessDay(pickup);
         var lvl = service(order);
@@ -238,6 +254,9 @@
     }
 
     function calculatePriorityScore(order){
+        if (typeof Priority.calculatePriorityScore === 'function') {
+            return Priority.calculatePriorityScore(order);
+        }
         var score = 10;
         var lvl = service(order);
         if(lvl === '24h') score += 35;

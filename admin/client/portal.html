@@ -15,6 +15,7 @@
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../../config.js?v=20260525e"></script>
     <script data-cfasync="false" src="../../js/auth.js?v=20260525e"></script>
+    <script data-cfasync="false" src="../../js/portal-service-pricing.js?v=20260811a"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         :root {
@@ -2611,6 +2612,10 @@
     }
 
     function isKmPricedService(refValue, labelValue) {
+        const api = window.ColixoPortalServicePricing;
+        if (api && typeof api.isKmPricedService === 'function') {
+            return api.isKmPricedService(refValue, labelValue);
+        }
         const ref = tariffExactRef(refValue);
         const label = normalizeCityName(labelValue);
         return /\b(PEC|LEV)\b|LIV|LIVRAISON|DELIVERY|PRISE|PRIS-EN-CHARGE|ENLEVEMENT|ENLÈVEMENT|PICKUP/.test(ref) ||
@@ -2629,6 +2634,10 @@
                 label: normalizeCityName(`${service?.nom || ''} ${refValue || ''}`)
             };
         });
+        const api = window.ColixoPortalServicePricing;
+        if (api && typeof api.resolveKmProfileKey === 'function') {
+            return api.resolveKmProfileKey(config, serviceTexts);
+        }
         const pickupKey = config?.pickup_profile || config?.default_profile || 'pickup';
         const deliveryKey = config?.delivery_profile || 'delivery';
         if (serviceTexts.some(s => /\bLEV\b|PRISE|PRIS-EN-CHARGE|ENLEVEMENT|ENLÈVEMENT|PICKUP/.test(s.ref) || s.label.includes('pris en charge') || s.label.includes('prise en charge'))) {
@@ -3060,8 +3069,17 @@
             optLabels.push(p.nom+' +'+fmt(v)+' CHF');
         });
 
-        const hasNuitOpt=getAssignedProduits().some(p=>isOptionProduct(p)&&(p.ref||'').toUpperCase().includes('NUIT'));
-        let nuitSuppl = (!hasNuitOpt && nightDelivery) ? (clientTarif?.suppl_nuit_chf||25) : 0;
+        const PortalSvc = window.ColixoPortalServicePricing;
+        let nuitSuppl = typeof PortalSvc?.resolveNightSupplement === 'function'
+            ? PortalSvc.resolveNightSupplement({
+                nightDelivery,
+                products: getAssignedProduits(),
+                supplNuitChf: clientTarif?.suppl_nuit_chf
+            })
+            : (() => {
+                const hasNuitOpt=getAssignedProduits().some(p=>isOptionProduct(p)&&(p.ref||'').toUpperCase().includes('NUIT'));
+                return (!hasNuitOpt && nightDelivery) ? (clientTarif?.suppl_nuit_chf||25) : 0;
+            })();
 
         // Overage km cost — read from active service rule, or tiered km profile if configured.
         const activeAbn = Array.isArray(clientTarif?.abonnements) ? clientTarif.abonnements.find(a=>a.actif) : null;
