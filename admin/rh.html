@@ -16,6 +16,8 @@
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260519b"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260519b"></script>
+    <script data-cfasync="false" src="../js/rh-pointage-hours.js?v=20260812a"></script>
+    <script data-cfasync="false" src="../js/rh-salaire-calc.js?v=20260812a"></script>
     <style>
         :root {
             --red:     #e8311a;
@@ -1934,7 +1936,10 @@
     };
 
     /* ── EDIT POINTAGE ── */
+    const RhPointage = window.ColixoRhPointageHours || {};
+    const RhSalaire = window.ColixoRhSalaireCalc || {};
     function isFeriesCH(date) {
+        if (typeof RhPointage.isFeriesCH === 'function') return RhPointage.isFeriesCH(date);
         const d = new Date(date);
         const mo = d.getMonth()+1, da = d.getDate();
         const fixed = [[1,1],[1,8],[8,1],[9,1],[12,25],[12,26]];
@@ -1951,6 +1956,9 @@
         return [vSaint,lunPaques,ascension,pentecote].some(f2=>f2.toDateString()===d.toDateString());
     }
     function calculerHeuresDetailees(debutISO, finISO, pauseMinutes) {
+        if (typeof RhPointage.calculerHeuresDetailees === 'function') {
+            return RhPointage.calculerHeuresDetailees(debutISO, finISO, pauseMinutes);
+        }
         if(!debutISO||!finISO) return {heures_total:0,heures_nuit:0,heures_dimanche:0,heures_feries:0,heures_supp:0};
         const debut=new Date(debutISO), fin=new Date(finISO);
         let totalMin=0,nuitMin=0,dimMin=0,ferMin=0;
@@ -2906,6 +2914,7 @@
     }
 
     function fmtPctDuBrut(brut, amt) {
+        if (typeof RhSalaire.fmtPctDuBrut === 'function') return RhSalaire.fmtPctDuBrut(brut, amt);
         if (!brut || brut <= 0) return '(—)';
         const p = (amt / brut) * 100;
         const s = p.toFixed(3).replace(/\.?0+$/, '');
@@ -2934,23 +2943,26 @@
     window.calcBrutHoraire = function () {
         const taux = parseFloat(document.getElementById('salTauxH').value) || 0;
         if (!taux) { toast('error', 'Saisissez le taux horaire CHF/h'); return; }
-        const pctSupp = (parseFloat(document.getElementById('salPctSuppH').value) || 0) / 100;
-        const pctNuit = (parseFloat(document.getElementById('salPctNuitH').value) || 0) / 100;
-        const pctDim  = (parseFloat(document.getElementById('salPctDimH').value)  || 0) / 100;
+        const pctSupp = (parseFloat(document.getElementById('salPctSuppH').value) || 0);
+        const pctNuit = (parseFloat(document.getElementById('salPctNuitH').value) || 0);
+        const pctDim  = (parseFloat(document.getElementById('salPctDimH').value)  || 0);
         const baseH  = parseFloat(document.getElementById('salHNorm').value) || 0;
         const suppH  = parseFloat(document.getElementById('salHSupp').value) || 0;
         const nuitH  = parseFloat(document.getElementById('salHNuit').value) || 0;
         const dimH   = parseFloat(document.getElementById('salHDim').value)  || 0;
         const ferH   = parseFloat(document.getElementById('salHFer').value)  || 0;
 
-        const cBase = baseH * taux;
-        const cSupp = suppH * taux * (1 + pctSupp);
-        const cNuit = nuitH * taux * pctNuit;
-        const cDim  = dimH  * taux * pctDim;
-        const cFer  = ferH  * taux * pctDim;
-        const brut  = cBase + cSupp + cNuit + cDim + cFer;
+        const computed = typeof RhSalaire.calcBrutHoraire === 'function'
+            ? RhSalaire.calcBrutHoraire({ taux, pctSupp, pctNuit, pctDim, baseH, suppH, nuitH, dimH, ferH })
+            : null;
+        const cBase = computed ? computed.cBase : baseH * taux;
+        const cSupp = computed ? computed.cSupp : suppH * taux * (1 + pctSupp / 100);
+        const cNuit = computed ? computed.cNuit : nuitH * taux * (pctNuit / 100);
+        const cDim  = computed ? computed.cDim  : dimH  * taux * (pctDim / 100);
+        const cFer  = computed ? computed.cFer  : ferH  * taux * (pctDim / 100);
+        const brut  = computed ? computed.brut  : (cBase + cSupp + cNuit + cDim + cFer);
 
-        document.getElementById('salBrut').value = brut.toFixed(2);
+        document.getElementById('salBrut').value = Number(brut).toFixed(2);
 
         const fmtH = v => v.toFixed(2) + 'h';
         const bd = document.getElementById('salHoraireBreakdown');
@@ -2958,10 +2970,10 @@
         bd.innerHTML = [
             `<strong>Détail (taux ${fmtCHF(taux)}/h) :</strong>`,
             baseH > 0 ? `Normales : ${fmtH(baseH)} × ${fmtCHF(taux)} = <strong>${fmtCHF(cBase)}</strong>` : '',
-            suppH > 0 ? `Supp. (+${Math.round(pctSupp*100)}%) : ${fmtH(suppH)} × ${fmtCHF(taux*(1+pctSupp))} = <strong>${fmtCHF(cSupp)}</strong>` : '',
-            nuitH > 0 ? `Nuit (+${Math.round(pctNuit*100)}%) : ${fmtH(nuitH)} × supplément = <strong>+${fmtCHF(cNuit)}</strong>` : '',
-            dimH  > 0 ? `Dim. (+${Math.round(pctDim*100)}%) : ${fmtH(dimH)} × supplément = <strong>+${fmtCHF(cDim)}</strong>` : '',
-            ferH  > 0 ? `Fériés (+${Math.round(pctDim*100)}%) : ${fmtH(ferH)} × supplément = <strong>+${fmtCHF(cFer)}</strong>` : '',
+            suppH > 0 ? `Supp. (+${Math.round(pctSupp)}%) : ${fmtH(suppH)} × ${fmtCHF(taux*(1+pctSupp/100))} = <strong>${fmtCHF(cSupp)}</strong>` : '',
+            nuitH > 0 ? `Nuit (+${Math.round(pctNuit)}%) : ${fmtH(nuitH)} × supplément = <strong>+${fmtCHF(cNuit)}</strong>` : '',
+            dimH  > 0 ? `Dim. (+${Math.round(pctDim)}%) : ${fmtH(dimH)} × supplément = <strong>+${fmtCHF(cDim)}</strong>` : '',
+            ferH  > 0 ? `Fériés (+${Math.round(pctDim)}%) : ${fmtH(ferH)} × supplément = <strong>+${fmtCHF(cFer)}</strong>` : '',
             `<strong style="color:var(--green);">→ Brut : ${fmtCHF(brut)}</strong>`
         ].filter(Boolean).join('<br>');
 
@@ -2978,15 +2990,18 @@
         const alloc = parseFloat(document.getElementById('salAlloc').value) || 0;
         const remb = parseFloat(document.getElementById('salRemb').value) || 0;
         const primes = parseFloat(document.getElementById('salPrimes').value) || 0;
-        const sumDed = avs + ac + lpp + is + aut;
-        const sumAj = alloc + remb + primes;
-        const net = brut - sumDed + sumAj;
-        document.getElementById('salNet').value = net.toFixed(2);
-        document.getElementById('salPctAvs').textContent = fmtPctDuBrut(brut, avs);
-        document.getElementById('salPctAc').textContent = fmtPctDuBrut(brut, ac);
-        document.getElementById('salPctLpp').textContent = fmtPctDuBrut(brut, lpp);
-        document.getElementById('salPctIs').textContent = fmtPctDuBrut(brut, is);
-        document.getElementById('salPctAutres').textContent = fmtPctDuBrut(brut, aut);
+        const computed = typeof RhSalaire.computeNetSalaire === 'function'
+            ? RhSalaire.computeNetSalaire({ brut, avs, ac, lpp, is, autres: aut, alloc, remb, primes })
+            : null;
+        const sumDed = computed ? computed.sumDed : (avs + ac + lpp + is + aut);
+        const sumAj = computed ? computed.sumAj : (alloc + remb + primes);
+        const net = computed ? computed.net : (brut - sumDed + sumAj);
+        document.getElementById('salNet').value = Number(net).toFixed(2);
+        document.getElementById('salPctAvs').textContent = computed ? computed.pctAvs : fmtPctDuBrut(brut, avs);
+        document.getElementById('salPctAc').textContent = computed ? computed.pctAc : fmtPctDuBrut(brut, ac);
+        document.getElementById('salPctLpp').textContent = computed ? computed.pctLpp : fmtPctDuBrut(brut, lpp);
+        document.getElementById('salPctIs').textContent = computed ? computed.pctIs : fmtPctDuBrut(brut, is);
+        document.getElementById('salPctAutres').textContent = computed ? computed.pctAutres : fmtPctDuBrut(brut, aut);
         const elDed = document.getElementById('salValTotalDed');
         const elApres = document.getElementById('salValApresCharges');
         const elAj = document.getElementById('salValTotalAjouts');
