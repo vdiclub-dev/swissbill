@@ -10,6 +10,7 @@
 <script data-cfasync="false" src="/js/supabase.min.js"></script>
 <script data-cfasync="false" src="../config.js?v=20260519b"></script>
 <script data-cfasync="false" src="../js/auth.js?v=20260519b"></script>
+<script data-cfasync="false" src="../js/rh-planning-hours.js?v=20260812a"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -381,7 +382,10 @@ input:focus,textarea:focus{outline:none;border-color:var(--blue);background:var(
 'use strict';
 
 // ── CONFIG ────────────────────────────────────────────────
-const CONSTRAINTS = {
+const RhPlan = window.ColixoRhPlanningHours || {};
+const CONSTRAINTS = (typeof RhPlan.mergeConstraints === 'function')
+  ? RhPlan.mergeConstraints()
+  : {
   MAX_SHIFT_HOURS: 12,        // heures max par service
   BREAK_EVERY_MINUTES: 270,   // pause obligatoire toutes les 4h30
   BREAK_MINUTES: 45,          // durée pause (45 min)
@@ -445,7 +449,10 @@ function fmtDay(d) { return d.toLocaleDateString('fr-CH',{weekday:'short',day:'n
 function fmtDayShort(d) { return d.toLocaleDateString('fr-CH',{weekday:'short'}); }
 function isToday(d) { return fmtDate(d) === fmtDate(new Date()); }
 function isWeekend(d) { return d.getDay() === 0 || d.getDay() === 6; }
-function timeToMin(t) { const [h,m]=t.split(':').map(Number); return h*60+m; }
+function timeToMin(t) {
+  if (typeof RhPlan.timeToMin === 'function') return RhPlan.timeToMin(t);
+  const [h,m]=String(t||'0:0').split(':').map(Number); return h*60+m;
+}
 function minToTime(m) { const h=Math.floor(m/60)%24, min=m%60; return `${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`; }
 
 // ── SUPABASE — EMPLOYEES ──────────────────────────────────
@@ -701,6 +708,9 @@ function getWeekShifts(empId) {
 }
 
 function shiftDuration(s) {
+  if (typeof RhPlan.shiftDurationHours === 'function') {
+    return RhPlan.shiftDurationHours(s, CONSTRAINTS);
+  }
   let start = timeToMin(s.heure_debut), end = timeToMin(s.heure_fin);
   if (end <= start) end += 24 * 60; // overnight
   const rawMin = end - start;
@@ -709,6 +719,7 @@ function shiftDuration(s) {
 }
 
 function getShiftType(s) {
+  if (typeof RhPlan.getShiftType === 'function') return RhPlan.getShiftType(s);
   const start = timeToMin(s.heure_debut), end = timeToMin(s.heure_fin);
   if (start >= 20 * 60 || (end <= 8 * 60 && end < start)) return 'night';
   if (start >= 12 * 60) return 'afternoon';
@@ -717,6 +728,9 @@ function getShiftType(s) {
 }
 
 function calcNightMinutes(s) {
+  if (typeof RhPlan.calcNightMinutes === 'function') {
+    return RhPlan.calcNightMinutes(s, CONSTRAINTS);
+  }
   let start = timeToMin(s.heure_debut), end = timeToMin(s.heure_fin);
   if (end <= start) end += 24 * 60;
   let nightMin = 0;
@@ -799,10 +813,13 @@ function getEmpViolations(empId, days) {
   allShifts.sort((a,b) => (a.date+a.heure_debut).localeCompare(b.date+b.heure_debut));
   for (let i = 1; i < allShifts.length; i++) {
     const prev = allShifts[i-1], curr = allShifts[i];
-    const prevEnd = prev.date + 'T' + prev.heure_fin;
-    const currStart = curr.date + 'T' + curr.heure_debut;
-    const diffH = (new Date(currStart) - new Date(prevEnd)) / 3600000;
-    if (diffH < CONSTRAINTS.MIN_REST_HOURS && diffH > -1) {
+    const diffH = typeof RhPlan.restHoursBetween === 'function'
+      ? RhPlan.restHoursBetween(prev, curr)
+      : ((new Date(curr.date + 'T' + curr.heure_debut) - new Date(prev.date + 'T' + prev.heure_fin)) / 3600000);
+    const badRest = typeof RhPlan.isInsufficientRest === 'function'
+      ? RhPlan.isInsufficientRest(prev, curr, CONSTRAINTS)
+      : (diffH < CONSTRAINTS.MIN_REST_HOURS && diffH > -1);
+    if (badRest) {
       violations.push({ empId, date: curr.date, msg: `Repos de ${diffH.toFixed(1)}h (min 9h) entre services` });
     }
   }
@@ -1036,7 +1053,10 @@ window.updateConstraintCheck = function() {
 };
 
 function calcNightMinutesRaw(startMin, endMin) {
-  const NS = CONSTRAINTS.NIGHT_START, NE = CONSTRAINTS.NIGHT_END + 24*60;
+  if (typeof RhPlan.calcNightMinutesRaw === 'function') {
+    return RhPlan.calcNightMinutesRaw(startMin, endMin, CONSTRAINTS);
+  }
+  const NS = CONSTRAINTS.NIGHT_START;
   let nightMin = 0;
   for (let m = startMin; m < endMin; m++) {
     const t = m % (24*60);
