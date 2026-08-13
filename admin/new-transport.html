@@ -17,6 +17,7 @@
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260519b"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260519b"></script>
+    <script data-cfasync="false" src="../js/new-transport-pricing.js?v=20260813a"></script>
     
     <style>
         :root {
@@ -926,28 +927,45 @@
         }
         
         if (!routeData) return;
-        const BASE    = 18;
-        const PER_KM  = 1.80;
-        const PER_KG  = 0.50;
-        const w       = parseFloat(document.getElementById('weight').value) || 0;
+        const NewPx = window.ColixoNewTransportPricing || {};
+        const w = parseFloat(document.getElementById('weight').value) || 0;
+        let priced = null;
+        if (typeof NewPx.computeNewTransportPrice === 'function') {
+            priced = NewPx.computeNewTransportPrice({
+                distanceKm: routeData.distance_km,
+                weightKg: w,
+                priority,
+                nightDelivery,
+                serviceType
+            });
+        }
 
-        let price = BASE;
-        const kmCost  = routeData.distance_km * PER_KM;
-        const kgCost  = w * PER_KG;
-        price += kmCost + kgCost;
-
-        // Multiplicateurs
-        let urgentSurcharge  = 0;
-        let nightSurcharge   = 0;
-        let serviceSurcharge = 0;
-
-        if (priority === 'urgent')        { urgentSurcharge  = price * 0.8; price += urgentSurcharge; }
-        if (nightDelivery)                { nightSurcharge   = price * 0.3; price += nightSurcharge; }
-        if (serviceType === 'express')    { serviceSurcharge = 15; price += serviceSurcharge; }
-        if (serviceType === 'same_day')   { serviceSurcharge = 25; price += serviceSurcharge; }
-
-        price = Math.max(price, 25);
-        price = Math.ceil(price * 20) / 20; // Arrondi 0.05 CHF
+        const BASE = 18;
+        const PER_KM = 1.80;
+        const PER_KG = 0.50;
+        let price, kmCost, kgCost, urgentSurcharge, nightSurcharge, serviceSurcharge;
+        if (priced) {
+            price = priced.price;
+            kmCost = priced.kmCost;
+            kgCost = priced.kgCost;
+            urgentSurcharge = priced.urgentSurcharge;
+            nightSurcharge = priced.nightSurcharge;
+            serviceSurcharge = priced.serviceSurcharge;
+        } else {
+            price = BASE;
+            kmCost = routeData.distance_km * PER_KM;
+            kgCost = w * PER_KG;
+            price += kmCost + kgCost;
+            urgentSurcharge = 0;
+            nightSurcharge = 0;
+            serviceSurcharge = 0;
+            if (priority === 'urgent')        { urgentSurcharge  = price * 0.8; price += urgentSurcharge; }
+            if (nightDelivery)                { nightSurcharge   = price * 0.3; price += nightSurcharge; }
+            if (serviceType === 'express')    { serviceSurcharge = 15; price += serviceSurcharge; }
+            if (serviceType === 'same_day')   { serviceSurcharge = 25; price += serviceSurcharge; }
+            price = Math.max(price, 25);
+            price = Math.ceil(price * 20) / 20;
+        }
 
         // Breakdown
         const lines = [

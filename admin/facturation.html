@@ -14,6 +14,7 @@
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260521a"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260521a"></script>
+    <script data-cfasync="false" src="../js/facturation-pricing.js?v=20260813a"></script>
     <script src="js/colixo-facture-document.js?v=20260521a"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
@@ -452,7 +453,12 @@
         return tarifs.find(t=>t.entreprise_id===entrepriseId)||tarifs.find(t=>!t.entreprise_id)||{prix_inf_2kg:8.50,prix_inf_10kg:11.50,prix_inf_30kg:20.50,suppl_prioritaire:1,suppl_express:5,suppl_urgent:10,suppl_nuit_chf:25,remise_50:2,remise_100:5,remise_150:7,remise_200:10,remise_250:12,remise_250plus:15};
     }
 
+    const FactuPx = window.ColixoFacturationPricing || {};
+
     function calcPrixColis(o,tarif){
+        if (typeof FactuPx.calcPrixColis === 'function') {
+            return FactuPx.calcPrixColis(o, tarif);
+        }
         // Utiliser price_chf saisi sur l'ordre en priorité
         if(o.price_chf&&parseFloat(o.price_chf)>0){
             const total=parseFloat(o.price_chf)*(parseInt(o.quantity)||1);
@@ -468,6 +474,9 @@
     }
 
     function calcRemise(qty,tarif){
+        if (typeof FactuPx.calcRemise === 'function') {
+            return FactuPx.calcRemise(qty, tarif);
+        }
         const t=tarif;
         if(qty>250)return parseFloat(t.remise_250plus||15);
         if(qty>=250)return parseFloat(t.remise_250||12);
@@ -479,6 +488,9 @@
     }
 
     function calcRemiseCA(caHT){
+        if (typeof FactuPx.calcRemiseCA === 'function') {
+            return FactuPx.calcRemiseCA(caHT);
+        }
         if(caHT>=2000)return 8;
         if(caHT>=1500)return 6;
         if(caHT>=1000)return 4;
@@ -798,10 +810,13 @@
         // Remise mensuelle
         const remise = entId ? await getRemiseMensuelle(entId, tarif, fin, totalColis, montantHT) : {remisePct:0,info:'—'};
         const remisePct = remise.remisePct;
-        const remiseMnt = remisePct>0 ? montantHT*remisePct/100 : 0;
-        const net=montantHT-remiseMnt;
-        const tva=net*0.081;
-        const ttc=net+tva;
+        const totals = typeof FactuPx.computeInvoiceTotals === 'function'
+            ? FactuPx.computeInvoiceTotals(montantHT, remisePct, 8.1)
+            : null;
+        const remiseMnt = totals ? totals.remiseMnt : (remisePct>0 ? montantHT*remisePct/100 : 0);
+        const net = totals ? totals.net : (montantHT-remiseMnt);
+        const tva = totals ? totals.tva : (net*0.081);
+        const ttc = totals ? totals.ttc : (net+tva);
 
         document.getElementById('fMontantHT').textContent=fmt(montantHT)+' CHF';
         document.getElementById('fMontantRemise').textContent=remisePct>0
@@ -829,10 +844,13 @@
             // Remise mensuelle
             const remise = await getRemiseMensuelle(entId, tarif, fin, totalColis, montantHT);
             const remisePct = remise.remisePct;
-            const remiseMnt=remisePct>0?montantHT*remisePct/100:0;
-            const net=montantHT-remiseMnt;
-            const tva=net*0.081;
-            const ttc=net+tva;
+            const totals = typeof FactuPx.computeInvoiceTotals === 'function'
+                ? FactuPx.computeInvoiceTotals(montantHT, remisePct, 8.1)
+                : null;
+            const remiseMnt = totals ? totals.remiseMnt : (remisePct>0?montantHT*remisePct/100:0);
+            const net = totals ? totals.net : (montantHT-remiseMnt);
+            const tva = totals ? totals.tva : (net*0.081);
+            const ttc = totals ? totals.ttc : (net+tva);
             const echeance=parseInt(document.getElementById('fEcheance').value)||30;
 
             const entObj=entreprises.find(e=>e.id===entId);
@@ -843,13 +861,13 @@
                 periode_debut:document.getElementById('fDebut').value,
                 periode_fin:fin,
                 statut,
-                montant_ht:parseFloat(fmt(montantHT)),
+                montant_ht:totals ? totals.montant_ht : parseFloat(fmt(montantHT)),
                 remise_pct:remisePct,
-                remise_mnt:parseFloat(fmt(remiseMnt)),
-                montant_net:parseFloat(fmt(net)),
+                remise_mnt:totals ? totals.remise_mnt : parseFloat(fmt(remiseMnt)),
+                montant_net:totals ? totals.montant_net : parseFloat(fmt(net)),
                 tva_pct:8.1,
-                tva_mnt:parseFloat(fmt(tva)),
-                montant_ttc:parseFloat(fmt(ttc)),
+                tva_mnt:totals ? totals.tva_mnt : parseFloat(fmt(tva)),
+                montant_ttc:totals ? totals.montant_ttc : parseFloat(fmt(ttc)),
                 echeance_jours:echeance,
                 echeance_date:addDays(fin,echeance),
                 conditions_paiement:document.getElementById('fConditions').value||'Net 30 jours',
@@ -930,10 +948,13 @@
                 // Remise mensuelle
                 const remise = await getRemiseMensuelle(entId, tarif, fin, totalColis);
                 const remisePct = remise.remisePct;
-                const remiseMnt=remisePct>0?montantHT*remisePct/100:0;
-                const net=montantHT-remiseMnt;
-                const tva=net*0.081;
-                const ttc=net+tva;
+                const totals = typeof FactuPx.computeInvoiceTotals === 'function'
+                    ? FactuPx.computeInvoiceTotals(montantHT, remisePct, 8.1)
+                    : null;
+                const remiseMnt = totals ? totals.remiseMnt : (remisePct>0?montantHT*remisePct/100:0);
+                const net = totals ? totals.net : (montantHT-remiseMnt);
+                const tva = totals ? totals.tva : (net*0.081);
+                const ttc = totals ? totals.ttc : (net+tva);
                 const echeance=parseInt(ent.echeance_jours||30);
 
                 const{data:f,error}=await db.from('factures').insert([{
@@ -942,13 +963,13 @@
                     periode_debut:deb,
                     periode_fin:fin,
                     statut:'envoyee',
-                    montant_ht:parseFloat(fmt(montantHT)),
+                    montant_ht:totals ? totals.montant_ht : parseFloat(fmt(montantHT)),
                     remise_pct:remisePct,
-                    remise_mnt:parseFloat(fmt(remiseMnt)),
-                    montant_net:parseFloat(fmt(net)),
+                    remise_mnt:totals ? totals.remise_mnt : parseFloat(fmt(remiseMnt)),
+                    montant_net:totals ? totals.montant_net : parseFloat(fmt(net)),
                     tva_pct:8.1,
-                    tva_mnt:parseFloat(fmt(tva)),
-                    montant_ttc:parseFloat(fmt(ttc)),
+                    tva_mnt:totals ? totals.tva_mnt : parseFloat(fmt(tva)),
+                    montant_ttc:totals ? totals.montant_ttc : parseFloat(fmt(ttc)),
                     echeance_jours:echeance,
                     echeance_date:addDays(fin,echeance),
                     conditions_paiement:ent.conditions_paiement||'Net 30 jours',

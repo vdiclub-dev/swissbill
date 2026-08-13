@@ -1,4 +1,7 @@
 function calcTtc(ht, tvaRate) {
+  if (typeof ColixoOrderTtc !== "undefined" && typeof ColixoOrderTtc.calcTtc === "function") {
+    return ColixoOrderTtc.calcTtc(ht, tvaRate);
+  }
   const htNum = Number(ht || 0);
   const rateNum = Number(tvaRate || 0);
   return +(htNum * (1 + rateNum / 100)).toFixed(2);

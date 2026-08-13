@@ -61,6 +61,14 @@
   }
 
   function validate(payload) {
+    var LeadVal = window.ColixoPublicLeadValidate || {};
+    if (typeof LeadVal.validatePublicLead === "function") {
+      return LeadVal.validatePublicLead(payload, {
+        honeypot: getValue("website"),
+        consent: getBool("consent"),
+        recentSubmit: hasRecentSubmit()
+      });
+    }
     var errors = [];
     if (getValue("website")) errors.push("Demande bloquée.");
     if (!payload.company_name) errors.push("Le nom de l'entreprise est obligatoire.");
