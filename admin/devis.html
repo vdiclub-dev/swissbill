@@ -17,6 +17,7 @@
     <script data-cfasync="false" src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260519b"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260519b"></script>
+    <script data-cfasync="false" src="../js/devis-pricing.js?v=20260820a"></script>
     <style>
         :root{
             --red:#e8311a;
@@ -1711,116 +1712,23 @@
         }
 
         function calculateBasePrice(order, settings){
-            const table = getPricingTable(order.tariff_family);
-            const parts = [];
-            let total = 0;
-
-            function add(label, value){
-                const safe = round2(value);
-                total += safe;
-                parts.push({ label, amount: safe });
+            const pricing = window.ColixoDevisPricing;
+            if (!pricing || typeof pricing.calculateBasePrice !== 'function') {
+                throw new Error('ColixoDevisPricing.calculateBasePrice indisponible');
             }
-
-            if (order.options.use_forfait_0_30 && order.weight_kg <= 30) {
-                add('Forfait 0–30 kg', table.forfait_0_30);
-                if (order.options.include_pickup_0_30) add('Enlèvement forfait 0–30 kg', table.forfait_0_30);
-            } else {
-                let weightBase = 0;
-                if (order.weight_kg <= 2) weightBase = table.weight_0_2;
-                else if (order.weight_kg <= 10) weightBase = table.weight_2_10;
-                else if (order.weight_kg <= 30) weightBase = table.weight_10_30;
-                else weightBase = table.weight_30_plus + ((order.weight_kg - 30) * Math.max(table.distance_rate * 0.25, 0.4));
-                add(`Base poids (${order.weight_kg} kg)`, weightBase);
-            }
-
-            if (order.distance_km > 0) add(`Distance (${order.distance_km} km)`, order.distance_km * table.distance_rate);
-            if (order.floors > 0) add(`Étages (${order.floors})`, order.floors * table.floor_rate);
-            if (order.extra_stops > 0) add(`Stops additionnels (${order.extra_stops})`, order.extra_stops * table.stop_rate);
-
-            if (order.service_level === 'priority') add('Supplément prioritaire', table.priority_rate);
-            if (order.service_level === 'express') add('Supplément express', table.express_rate);
-            if (order.service_level === 'urgent') add('Supplément urgent', table.urgent_rate);
-            if (order.service_level === 'super_urgent') add('Supplément super urgent', table.super_urgent_rate);
-
-            if (order.options.call_before) add('Appel avant livraison', table.call_before_rate);
-            if (order.options.cod) add('Encaissement', table.cod_rate);
-            if (order.options.night) add('Livraison de nuit', table.night_rate);
-            if (order.options.fragile) add('Handling fragile', table.fragile_rate);
-            if (order.options.weekend) add('Livraison week-end', table.weekend_rate);
-            if (order.package_type === 'wine') add('Manipulation vin / cave', table.wine_handling_rate);
-
-            if (order.options.combined) {
-                const discount = round2(total * (table.combined_discount_percent / 100));
-                total -= discount;
-                parts.push({ label: `Remise tournée combinée (${table.combined_discount_percent}%)`, amount: -discount });
-            }
-
-            total = Math.max(round2(total), 0);
-            const dailyRevenue = round2(total * Math.max(order.packages_per_day, 0));
-            const monthlyRevenue = round2(dailyRevenue * Math.max(order.working_days_per_month, 0));
-
-            return {
-                total,
-                dailyRevenue,
-                monthlyRevenue,
-                breakdown: parts
-            };
+            return pricing.calculateBasePrice(order, settings || currentSettings());
         }
 
         function buildAiFallback(order, basePricing){
+            const pricing = window.ColixoDevisPricing;
+            if (!pricing || typeof pricing.buildAiFallback !== 'function') {
+                throw new Error('ColixoDevisPricing.buildAiFallback indisponible');
+            }
             const settings = currentSettings();
-            const client = getClientById(order.client_id);
-            const aiCfg = settings.ai;
-            const reasons = [];
-            let deltaPercent = 0;
-
-            if (order.service_level === 'urgent' || order.service_level === 'super_urgent') {
-                deltaPercent += 6;
-                reasons.push('Urgence élevée, tension opérationnelle probable et disponibilité chauffeur plus rare.');
-            }
-            if (order.distance_km >= aiCfg.distance_threshold_km) {
-                deltaPercent += 4;
-                reasons.push('Distance au-dessus du seuil sensible, exposition coût/temps plus forte.');
-            }
-            if (order.options.night || order.options.weekend) {
-                deltaPercent += 4;
-                reasons.push('Créneau atypique, valeur perçue supérieure et contrainte planning renforcée.');
-            }
-            if (order.options.combined) {
-                deltaPercent -= 3;
-                reasons.push('Tournée combinée détectée, possibilité de partager une partie des coûts et d’accepter une légère remise.');
-            }
-            if (client && client.ai_sensitivity === 'conversion_first') {
-                deltaPercent -= 2;
-                reasons.push('Client orienté conversion: l’IA limite la hausse pour préserver le taux d’acceptation.');
-            }
-            if (client && client.ai_sensitivity === 'margin_first') {
-                deltaPercent += 2;
-                reasons.push('Client orienté marge: l’IA défend un positionnement prix plus ferme.');
-            }
-
-            const markupCap = Math.min(num(client?.markup_cap_percent || aiCfg.markup_cap_percent), 100);
-            const discountCap = Math.min(num(client?.discount_cap_percent || aiCfg.discount_cap_percent), 100);
-            deltaPercent = Math.max(deltaPercent, -discountCap);
-            deltaPercent = Math.min(deltaPercent, markupCap);
-
-            const recommendedPrice = round2(basePricing.total * (1 + deltaPercent / 100));
-            const confidence = Math.max(0.45, Math.min(0.88, 0.62 + (Math.abs(deltaPercent) / 50)));
-
-            if (!reasons.length) reasons.push('Aucun signal tarifaire fort détecté: maintien proche du calcul métier recommandé.');
-
-            return {
-                recommended_price: recommendedPrice,
-                confidence,
-                adjustment_percent: round2(deltaPercent),
-                summary: deltaPercent > 0
-                    ? 'L’IA recommande une légère hausse pour protéger la marge sur cette mission.'
-                    : deltaPercent < 0
-                        ? 'L’IA recommande une légère remise contrôlée pour soutenir la conversion.'
-                        : 'L’IA recommande de rester aligné avec le calcul métier.',
-                reasons,
-                source: 'heuristic_fallback'
-            };
+            return pricing.buildAiFallback(order, basePricing, {
+                ai: settings.ai,
+                client: getClientById(order.client_id)
+            });
         }
 
         async function requestAiPricing(order, basePricing){
