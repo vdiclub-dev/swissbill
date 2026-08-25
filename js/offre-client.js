@@ -120,28 +120,21 @@ let _oid = 0;
 
 /* ── Paramètres de base (partagés par tous les calculs) ──── */
 function lireParams() {
-  const nbVehicules   = num('cNbVehicules')      || 1;
-  const nbChauffeurs  = num('cNbChauffeurs')      || nbVehicules;
-  const kmJour        = num('cKmJour');
-  const litres100     = num('cLitres100')         || 8;
-  const prixCarburant = num('cPrixCarburant')     || 1.90;
-  const heuresJour    = num('cHeuresJour');
-  const coutHoraire   = num('cCoutHoraire')       || 35;
-  const fraisFixes    = num('cFraisFixes');
-  const joursParMois  = num('cJoursParMois')      || 22;
-  const prepColis     = chk('cPrepCommandes');
-  const coutPrep      = num('cCoutPrep')          || 2;
-  const colisRenta    = num('cColisRentabilite')  || 80;
-
-  // Coûts journaliers — carburant et chauffeur × nb chauffeurs, frais fixes × véhicules
-  const coutCarburant = kmJour * litres100 / 100 * prixCarburant * nbChauffeurs;
-  const coutChauffeur = heuresJour * coutHoraire * nbChauffeurs;
-  const coutVehicule  = fraisFixes * nbVehicules;
-  // Coût logistique par colis (variable)
-  const coutPrepColis = prepColis ? coutPrep : 0;
-
-  return { nbVehicules, coutCarburant, coutChauffeur, coutVehicule,
-           coutPrepColis, colisRenta, joursParMois };
+  const pricing = window.ColixoOffreClientPricing;
+  return pricing.buildOffreCostParams({
+    nbVehicules:   num('cNbVehicules'),
+    nbChauffeurs:  num('cNbChauffeurs'),
+    kmJour:        num('cKmJour'),
+    litres100:     num('cLitres100'),
+    prixCarburant: num('cPrixCarburant'),
+    heuresJour:    num('cHeuresJour'),
+    coutHoraire:   num('cCoutHoraire'),
+    fraisFixes:    num('cFraisFixes'),
+    joursParMois:  num('cJoursParMois'),
+    prepColis:     chk('cPrepCommandes'),
+    coutPrep:      num('cCoutPrep'),
+    colisRenta:    num('cColisRentabilite'),
+  });
 }
 
 /* ── Prix par colis ──────────────────────────────────────── */
@@ -149,52 +142,57 @@ function lireParams() {
 // Un petit client paie sa part proportionnelle — pas plus cher/colis.
 // Le volume réel n'affecte que le montant total de la facture.
 function prixColisFor(_colisJour, marge, p) {
-  const colisBase   = p.colisRenta * p.nbVehicules;
-  const cpVariable  = (p.coutCarburant + p.coutChauffeur) / colisBase;
-  const cpVehicule  = p.coutVehicule / colisBase;
-  const cpLogistique= p.coutPrepColis;
-  return (cpVariable + cpVehicule + cpLogistique) * (1 + marge / 100);
+  return window.ColixoOffreClientPricing.prixColisFor(_colisJour, marge, p);
 }
 
 /* ── Calcul principal ────────────────────────────────────── */
 function calculer() {
-  const p            = lireParams();
-  const marge        = num('cMarge') || 20;
-  const colisJour    = num('cColisJour') || 1;
-
-  // Coût total réel (pour info)
-  const coutLogistique = p.coutPrepColis * colisJour;
-  const coutTotalJour  = p.coutCarburant + p.coutChauffeur + p.coutVehicule + coutLogistique;
-  const coutTotalMois  = coutTotalJour * p.joursParMois;
-
-  // Prix avec la nouvelle formule rentabilité
-  const prixParColis   = prixColisFor(colisJour, marge, p);
-  const prixClientJour = prixParColis * colisJour;
-  const prixClientMois = prixClientJour * p.joursParMois;
-  const margeCHFJour   = prixClientJour - (prixClientJour / (1 + marge / 100));
+  const pricing = window.ColixoOffreClientPricing;
+  const quote = pricing.computeOffreQuote({
+    nbVehicules:   num('cNbVehicules'),
+    nbChauffeurs:  num('cNbChauffeurs'),
+    kmJour:        num('cKmJour'),
+    litres100:     num('cLitres100'),
+    prixCarburant: num('cPrixCarburant'),
+    heuresJour:    num('cHeuresJour'),
+    coutHoraire:   num('cCoutHoraire'),
+    fraisFixes:    num('cFraisFixes'),
+    joursParMois:  num('cJoursParMois'),
+    prepColis:     chk('cPrepCommandes'),
+    coutPrep:      num('cCoutPrep'),
+    colisRenta:    num('cColisRentabilite'),
+    marge:         num('cMarge'),
+    colisJour:     num('cColisJour'),
+  });
+  const p = quote.params;
 
   calcResult = {
-    ...p, marge, colisJour,
-    coutLogistique, coutTotalJour, coutTotalMois,
-    margeCHFJour, prixClientJour, prixClientMois, prixParColis,
+    ...p, marge: quote.marge, colisJour: quote.colisJour,
+    coutLogistique: quote.coutLogistique,
+    coutTotalJour: quote.coutTotalJour,
+    coutTotalMois: quote.coutTotalMois,
+    margeCHFJour: quote.margeCHFJour,
+    prixClientJour: quote.prixClientJour,
+    prixClientMois: quote.prixClientMois,
+    prixParColis: quote.prixParColis,
   };
 
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   set('rCoutCarburant',  fCHF(p.coutCarburant));
   set('rCoutChauffeur',  fCHF(p.coutChauffeur));
   set('rCoutVehicule',   fCHF(p.coutVehicule));
-  set('rCoutLogistique', fCHF(coutLogistique));
-  set('rCoutTotalJour',  fCHF(coutTotalJour));
-  set('rCoutTotalMois',  fCHF(coutTotalMois));
-  set('rMargeChf',       fCHF(margeCHFJour));
-  set('rPrixJour',       fCHF(prixClientJour));
-  set('rPrixMois',       fCHF(prixClientMois));
-  set('rPrixColis',      fCHF(prixParColis));
+  set('rCoutLogistique', fCHF(quote.coutLogistique));
+  set('rCoutTotalJour',  fCHF(quote.coutTotalJour));
+  set('rCoutTotalMois',  fCHF(quote.coutTotalMois));
+  set('rMargeChf',       fCHF(quote.margeCHFJour));
+  set('rPrixJour',       fCHF(quote.prixClientJour));
+  set('rPrixMois',       fCHF(quote.prixClientMois));
+  set('rPrixColis',      fCHF(quote.prixParColis));
 
   // Catégories de poids
-  set('rPoidsMini',   fCHF(prixParColis * 0.85));
-  set('rPoidsLegers', fCHF(prixParColis));
-  set('rPoidsLourds', fCHF(prixParColis * 1.20));
+  set('rPoidsMini',   fCHF(quote.poidsMini));
+  set('rPoidsLegers', fCHF(quote.poidsLegers));
+  set('rPoidsLourds', fCHF(quote.poidsLourds));
 
   renderTranches(p);
 }
@@ -268,16 +266,21 @@ function renderTranches(p) {
   _syncAllTranchesFromDOM();
   const marge = num('cMarge') || 20;
 
+  const pricing = window.ColixoOffreClientPricing;
   body.innerHTML = tranches.map(t => {
     const coutBase      = prixColisFor(t.colis, 0, p);
     const basePrice     = prixColisFor(t.colis, marge, p);
-    const discountedBase = basePrice * (1 - (t.rabais || 0) / 100);
 
     const speedsHTML = t.speeds.map(s => {
-      const pvCalc = discountedBase + s.supplement;
-      const pv     = s.prixDirect > 0 ? s.prixDirect : pvCalc;
-      const margeP = pv > 0 ? (pv - coutBase) / pv * 100 : -999;
-      const mc     = margeP >= 15 ? 'marge-ok' : margeP >= 0 ? 'marge-warn' : 'marge-loss';
+      const speedPrice = pricing.computeTrancheSpeedPrice({
+        basePrice: basePrice,
+        rabais: t.rabais || 0,
+        supplement: s.supplement,
+        prixDirect: s.prixDirect,
+      });
+      const pv     = speedPrice.prix;
+      const margeP = pricing.computeMarginPercent(pv, coutBase);
+      const mc     = pricing.marginClass(margeP);
       const spec = _getSpeedSpec(s.label);
       return `
         <div class="speed-row" data-sid="${s.id}">

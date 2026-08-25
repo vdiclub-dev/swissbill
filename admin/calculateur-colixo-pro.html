@@ -534,6 +534,7 @@
     </section>
   </main>
 
+  <script src="../js/colixo-pro-pricing.js?v=1"></script>
   <script>
     function n(id) {
       const value = parseFloat(document.getElementById(id).value);
@@ -549,13 +550,12 @@
     }
 
     function calculerMargeDynamique(volumeMensuel, margeMinimum, margeCible, objectif) {
-      if (objectif === "securite") return margeMinimum;
-      if (objectif === "premium") return Math.max(margeCible + 25, 55);
-
-      if (volumeMensuel >= 3000) return Math.max(margeMinimum, 25);
-      if (volumeMensuel >= 1500) return Math.max(margeMinimum, 30);
-      if (volumeMensuel >= 700) return Math.max(margeMinimum, margeCible);
-      return Math.max(margeMinimum, margeCible + 10);
+      return window.ColixoProPricing.calculerMargeDynamique(
+        volumeMensuel,
+        margeMinimum,
+        margeCible,
+        objectif
+      );
     }
 
     function appliquerScenario() {
@@ -596,88 +596,66 @@
     }
 
     function calculerPrix() {
-      const colisJour = n("colisJour");
-      const joursMois = n("joursMois");
-      const nbVehicules = Math.max(n("nbVehicules"), 1);
-      const modeLogistique = document.getElementById("modeLogistique").value;
-
-      const salaire = n("salaire");
-      const leasing = n("leasing");
-      const assurance = n("assurance");
-      const local = n("local");
-      const admin = n("admin");
-      const imprevus = n("imprevus");
-
-      const kmVehiculeJour = n("kmVehiculeJour");
-      const litres100 = n("litres100");
-      const prixLitre = n("prixLitre");
-      const inclureCarburant = document.getElementById("inclureCarburant").value;
-
+      const coefficientClient = parseFloat(document.getElementById("coefficientClient").value);
       const kmTournee = n("kmTournee");
       const colisTournee = Math.max(n("colisTournee"), 1);
-      const coutKm = n("coutKm");
-      const remplissage = Math.max(n("remplissage"), 10) / 100;
 
-      const preparation = n("preparation");
-      const emballage = n("emballage");
-      const manutention = n("manutention");
-      const adminColis = n("adminColis");
+      const result = window.ColixoProPricing.calculerPrixPro({
+        colisJour: n("colisJour"),
+        joursMois: n("joursMois"),
+        nbVehicules: n("nbVehicules"),
+        modeLogistique: document.getElementById("modeLogistique").value,
+        salaire: n("salaire"),
+        leasing: n("leasing"),
+        assurance: n("assurance"),
+        local: n("local"),
+        admin: n("admin"),
+        imprevus: n("imprevus"),
+        kmVehiculeJour: n("kmVehiculeJour"),
+        litres100: n("litres100"),
+        prixLitre: n("prixLitre"),
+        inclureCarburant: document.getElementById("inclureCarburant").value,
+        kmTournee: kmTournee,
+        colisTournee: colisTournee,
+        coutKm: n("coutKm"),
+        remplissage: Math.max(n("remplissage"), 10),
+        preparation: n("preparation"),
+        emballage: n("emballage"),
+        manutention: n("manutention"),
+        adminColis: n("adminColis"),
+        margeMinimum: n("margeMinimum"),
+        margeCible: n("margeCible"),
+        prixPlancher: n("prixPlancher"),
+        remise: n("remise"),
+        coefficientClient: coefficientClient,
+        objectif: document.getElementById("objectif").value,
+        objectifSimulation: document.getElementById("objectifSimulation").value,
+        etage: n("etage"),
+        supplementManuel: n("supplementManuel"),
+        express: document.getElementById("express").checked,
+        urgent: document.getElementById("urgent").checked,
+        sansAscenseur: document.getElementById("sansAscenseur").checked
+      });
 
-      const margeMinimum = n("margeMinimum");
-      const margeCible = n("margeCible");
-      const prixPlancher = n("prixPlancher");
-      const remise = n("remise");
-      const coefficientClient = parseFloat(document.getElementById("coefficientClient").value);
-      let objectif = document.getElementById("objectif").value;
-      const objectifSimulation = document.getElementById("objectifSimulation").value;
-      if (objectifSimulation === "negociation") objectif = "securite";
-      if (objectifSimulation === "rentabilite") objectif = "premium";
-
-      const etage = n("etage");
-      const supplementManuel = n("supplementManuel");
-      const express = document.getElementById("express").checked;
-      const urgent = document.getElementById("urgent").checked;
-      const sansAscenseur = document.getElementById("sansAscenseur").checked;
-
-      const volumeMensuel = Math.max(colisJour * joursMois, 1);
-      const litresJourTotal = (kmVehiculeJour * nbVehicules * litres100) / 100;
-      const coutCarburantJour = litresJourTotal * prixLitre;
-      const coutCarburantMois = coutCarburantJour * joursMois;
-      const coutCarburantColis = coutCarburantMois / volumeMensuel;
-
-      const coutFixeMensuelBase = ((salaire + leasing + assurance) * nbVehicules) + local + admin + imprevus;
-      const coutFixeMensuel = inclureCarburant === "oui"
-        ? coutFixeMensuelBase + coutCarburantMois
-        : coutFixeMensuelBase;
-      const coutFixeParColis = coutFixeMensuel / volumeMensuel;
-
-      const kmParColisBrut = kmTournee / colisTournee;
-      const kmParColisCorrige = kmParColisBrut / remplissage;
-      const coutKmParColis = kmParColisCorrige * coutKm;
-
-      const coutVariable = modeLogistique === "avec"
-        ? preparation + emballage + manutention + adminColis
-        : adminColis;
-      const coutReel = coutFixeParColis + coutKmParColis + coutVariable;
-
-      const margeDynamique = calculerMargeDynamique(volumeMensuel, margeMinimum, margeCible, objectif);
-      const prixSecurite = Math.max(coutReel * (1 + margeMinimum / 100), prixPlancher);
-
-      let options = 0;
-      if (express) options += 6;
-      if (urgent) options += 10;
-      if (sansAscenseur && etage >= 2) options += (etage - 1) * 5;
-      options += supplementManuel;
-
-      let prixClient = coutReel * (1 + margeDynamique / 100);
-      prixClient = prixClient * coefficientClient;
-      prixClient = prixClient + options;
-      prixClient = prixClient * (1 - remise / 100);
-      prixClient = Math.max(prixClient, prixSecurite, prixPlancher);
-
-      const margeColis = prixClient - coutReel;
-      const margeMensuelle = margeColis * volumeMensuel;
-      const tauxMargeReel = prixClient > 0 ? (margeColis / prixClient) * 100 : 0;
+      const {
+        volumeMensuel,
+        nbVehicules,
+        coutCarburantMois,
+        coutCarburantColis,
+        inclureCarburant,
+        coutFixeParColis,
+        kmParColisCorrige,
+        coutKmParColis,
+        coutReel,
+        margeDynamique,
+        prixSecurite,
+        prixClient,
+        margeColis,
+        margeMensuelle,
+        tauxMargeReel,
+        remplissage,
+        modeLogistique
+      } = result;
 
       document.getElementById("prixClient").textContent = money(prixClient);
       document.getElementById("prixDetail").textContent = "Marge appliquée : " + percent(margeDynamique) + " | coefficient client : " + coefficientClient.toFixed(2);
@@ -696,10 +674,10 @@
       const status = document.getElementById("status");
       status.className = "status";
 
-      if (margeColis < 0 || prixClient < prixSecurite) {
+      if (result.statusLevel === "danger") {
         status.classList.add("danger");
         status.textContent = "Danger : le prix est sous le seuil de sécurité. Offre à refuser ou à renégocier.";
-      } else if (tauxMargeReel < 20 || remplissage < 0.5) {
+      } else if (result.statusLevel === "warn") {
         status.classList.add("warn");
         status.textContent = "Attention : rentabilité fragile. À accepter seulement avec volume garanti, tournée dense ou contrat long.";
       } else {
