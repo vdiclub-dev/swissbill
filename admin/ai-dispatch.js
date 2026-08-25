@@ -5,9 +5,10 @@
 (function(window) {
 'use strict';
 
-var DEPOT = { lat: 46.8006, lng: 6.7611 }; // Yvonand
-var MAX_ORDERS = 20;
-var MAX_KM = 200;
+var math = window.ColixoAiDispatchMath || {};
+var DEPOT = math.DEFAULT_DEPOT || { lat: 46.8006, lng: 6.7611 }; // Yvonand
+var MAX_ORDERS = math.DEFAULT_MAX_ORDERS || 20;
+var MAX_KM = math.DEFAULT_MAX_KM || 200;
 var COLORS = ['#e8311a','#3b82f6','#22c55e','#f59e0b','#a855f7','#14b8a6','#f97316','#ec4899','#06b6d4','#84cc16','#fb7185','#818cf8'];
 
 var autoTimer = null;
@@ -16,12 +17,16 @@ var autoEnabled = false;
 // ── MATH ─────────────────────────────────────────────────────────────────────
 
 function haversine(lat1, lng1, lat2, lng2) {
-    var R = 6371;
-    var dLat = (lat2 - lat1) * Math.PI / 180;
-    var dLng = (lng2 - lng1) * Math.PI / 180;
-    var a = Math.sin(dLat/2)*Math.sin(dLat/2) +
-            Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
-    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    return math.haversine
+        ? math.haversine(lat1, lng1, lat2, lng2)
+        : (function(){
+            var R = 6371;
+            var dLat = (lat2 - lat1) * Math.PI / 180;
+            var dLng = (lng2 - lng1) * Math.PI / 180;
+            var a = Math.sin(dLat/2)*Math.sin(dLat/2) +
+                    Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        })();
 }
 
 function centroid(orders) {
@@ -32,6 +37,7 @@ function centroid(orders) {
 }
 
 function routeKm(orders) {
+    if (math.routeKm) return math.routeKm(orders, DEPOT);
     var km = 0;
     for (var i = 0; i < orders.length - 1; i++) {
         km += haversine(
@@ -145,6 +151,9 @@ function twoOpt(orders) {
 // ── TOUR SCORE ────────────────────────────────────────────────────────────────
 
 function computeScore(orders, km) {
+    if (math.computeScore) {
+        return math.computeScore(orders, km, { maxOrders: MAX_ORDERS, maxKm: MAX_KM });
+    }
     if (!orders.length) return 0;
     var fill   = Math.min(orders.length / MAX_ORDERS, 1) * 35;
     var kmEff  = km > 0 ? Math.max(0, 1 - km / MAX_KM) * 35 : 35;
@@ -159,6 +168,7 @@ window.getAITourScore = function(tid) {
     if (!orders.length) return null;
     var km = routeKm(orders.filter(function(r){ return r.delivery_lat && r.delivery_lng; }));
     var score = computeScore(orders, km);
+    if (math.scoreBadge) return math.scoreBadge(score);
     if (score >= 75) return { cls:'score-a', label: score+'%' };
     if (score >= 50) return { cls:'score-b', label: score+'%' };
     return { cls:'score-c', label: score+'%' };
