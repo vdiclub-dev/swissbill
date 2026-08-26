@@ -11,6 +11,7 @@
     <script data-cfasync="false" src="../vendor/supabase.umd.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260521a"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260521a"></script>
+    <script src="../js/dispatch-local-sla.js?v=20260826a"></script>
     <script src="ai-dispatch.js?v=20260422"></script>
     <script src="profit.js?v=20260423"></script>
     <script src="pricing.js?v=20260423"></script>
@@ -628,18 +629,14 @@ var _kmProcessed=new Set();
 var displayOrder=[],dragId=null,dragSrcRow=null;
 var portalHighlightId=new URLSearchParams(window.location.search).get('highlight');
 var ROUTE_COST_DAY_CHF=320;
-var ROUTE_KM_TARGET=500;
-var ROUTE_KM_TOLERANCE=650;
+var LocalSla=window.ColixoDispatchLocalSla||{};
+var ROUTE_KM_TARGET=LocalSla.ROUTE_KM_TARGET||500;
+var ROUTE_KM_TOLERANCE=LocalSla.ROUTE_KM_TOLERANCE||650;
 
 function esc(s){if(s==null)return'';var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function fdate(d){return d?new Date(d).toLocaleString('fr-CH',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';}
 function calcDeliveryDate(o){
-    var base=o.validated_at?new Date(o.validated_at):null;
-    if(!base)return null;
-    var days=getDispatchServiceLevel(o)==='24h'?1:2;
-    var d=new Date(base),added=0;
-    while(added<days){d.setDate(d.getDate()+1);var dw=d.getDay();if(dw!==0&&dw!==6)added++;}
-    return d;
+    return LocalSla.calcDeliveryDate?LocalSla.calcDeliveryDate(o):null;
 }
 function fdelivery(o){
     if(o.status==='delivered'){
@@ -660,24 +657,30 @@ function nowCH(){var d=new Date(),off=-d.getTimezoneOffset(),s=off>=0?'+':'-',h=
 function fmtMoney(n){return new Intl.NumberFormat('fr-CH',{style:'currency',currency:'CHF',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);}
 function startOfToday(){var d=new Date();d.setHours(0,0,0,0);return d;}
 function createdDay(o){var d=o&&o.created_at?new Date(o.created_at):new Date();d.setHours(0,0,0,0);return d;}
-function dayDiffFromToday(o){return Math.round((startOfToday()-createdDay(o))/86400000);}
+function dayDiffFromToday(o){return LocalSla.dayDiffFromToday?LocalSla.dayDiffFromToday(o):Math.round((startOfToday()-createdDay(o))/86400000);}
 function npaOf(o){var m=(o.delivery_address||'').match(/\b([1-9]\d{3})\b/);return m?parseInt(m[1]):99999;}
-function getAdminStatus(o){return o.admin_status||(o.status==='refused'?'refused':'accepted');}
+function getAdminStatus(o){return LocalSla.getAdminStatus?LocalSla.getAdminStatus(o):(o.admin_status||(o.status==='refused'?'refused':'accepted'));}
 function isPortalFresh(o){return getAdminStatus(o)==='pending_validation';}
-function isClosedOrder(o){return['delivered','refused','cancelled'].indexOf(o.status)>=0||getAdminStatus(o)==='refused';}
+function isClosedOrder(o){return LocalSla.isClosedOrder?LocalSla.isClosedOrder(o):(['delivered','refused','cancelled'].indexOf(o.status)>=0||getAdminStatus(o)==='refused');}
 function getDispatchServiceLevel(o){
-    var k=o.service_type||o.speed||'standard';
-    return ['express','prio','same_day'].indexOf(k)>=0?'24h':'48h';
+    return LocalSla.getDispatchServiceLevel?LocalSla.getDispatchServiceLevel(o):(function(){
+        var k=o.service_type||o.speed||'standard';
+        return ['express','prio','same_day'].indexOf(k)>=0?'24h':'48h';
+    })();
 }
 function getDispatchPriority(o){
-    if(isClosedOrder(o))return 'done';
-    var level=getDispatchServiceLevel(o);
-    if(level==='48h'&&dayDiffFromToday(o)>=1&&(!o.tournee_id||o.status==='pending'))return '48h_reporte';
-    return level;
+    return LocalSla.getDispatchPriority?LocalSla.getDispatchPriority(o):(function(){
+        if(isClosedOrder(o))return 'done';
+        var level=getDispatchServiceLevel(o);
+        if(level==='48h'&&dayDiffFromToday(o)>=1&&(!o.tournee_id||o.status==='pending'))return '48h_reporte';
+        return level;
+    })();
 }
 function dispatchPriorityRank(o){
-    var p=getDispatchPriority(o);
-    return p==='48h_reporte'?0:(p==='24h'?1:(p==='48h'?2:3));
+    return LocalSla.dispatchPriorityRank?LocalSla.dispatchPriorityRank(o):(function(){
+        var p=getDispatchPriority(o);
+        return p==='48h_reporte'?0:(p==='24h'?1:(p==='48h'?2:3));
+    })();
 }
 function dispatchChip(o){
     var p=getDispatchPriority(o);
@@ -690,6 +693,7 @@ function dispatchChip(o){
     return meta?'<span class="chip '+meta.cls+'">'+meta.label+'</span>':'';
 }
 function routeHealth(km,count){
+    if(LocalSla.routeHealth)return LocalSla.routeHealth(km,count);
     var density=km>0?(count/km):0;
     if(km<=ROUTE_KM_TARGET)return{cls:'route-normal',label:'Normal',hint:'Zone dans la cible '+ROUTE_KM_TARGET+' km'};
     if(km<=ROUTE_KM_TOLERANCE&&density>=0.15)return{cls:'route-tolerance',label:'Tolérance',hint:'Au-dessus de '+ROUTE_KM_TARGET+' km, mais densité acceptable'};
