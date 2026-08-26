@@ -72,15 +72,20 @@
     box.hidden = !message;
   }
 
+  var ReferralForm = window.ColixoReferralForm || null;
+
   function normalizeText(value) {
+    if (ReferralForm && ReferralForm.normalizeText) return ReferralForm.normalizeText(value);
     return String(value || '').trim();
   }
 
   function normalizeEmail(value) {
+    if (ReferralForm && ReferralForm.normalizeEmail) return ReferralForm.normalizeEmail(value);
     return normalizeText(value).toLowerCase();
   }
 
   function normalizePhone(value) {
+    if (ReferralForm && ReferralForm.normalizePhone) return ReferralForm.normalizePhone(value);
     return normalizeText(value).replace(/[^\d+]/g, '');
   }
 
@@ -207,6 +212,10 @@
   }
 
   function validateReferralForm(formData) {
+    if (ReferralForm && ReferralForm.validateReferralForm) {
+      return ReferralForm.validateReferralForm(formData);
+    }
+
     var payload = {
       recommended_company_name: normalizeText(formData.get('recommended_company_name')),
       recommended_contact_name: normalizeText(formData.get('recommended_contact_name')),

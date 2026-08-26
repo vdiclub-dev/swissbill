@@ -54,27 +54,49 @@ window.AUTH_TIMEOUT_MS = 8000;
  * Cette heuristique doit rester alignée avec le mini-loader inline présent
  * dans certains HTML, sinon différentes pages peuvent calculer des chemins
  * incompatibles entre elles.
+ *
+ * Pure helpers live in js/colixo-base-path.js (unit-tested). config.js keeps
+ * an identical fallback so pages that only load config.js still resolve paths
+ * when the dedicated script is absent.
  */
+(function colixoEnsureBasePathApi() {
+    if (typeof globalThis !== 'undefined' && globalThis.ColixoBasePath) return;
+    var APP = { admin: 1, login: 1, chauffeur: 1, client: 1, magasinier: 1, 'commandes-client': 1 };
+    var api = {
+        resolveBasePath: function (hostname, pathname) {
+            var h = hostname || '';
+            var path = pathname || '/';
+            if (/\.github\.io$/i.test(h)) {
+                var pts = path.split('/').filter(Boolean);
+                if (pts.length >= 1) return '/' + pts[0];
+            }
+            var segs = path.split('/').filter(Boolean);
+            if (segs.length < 1) return '';
+            var raw0 = segs[0];
+            var s0 = raw0.replace(/\.html?$/i, '').toLowerCase();
+            if (segs.length === 1) {
+                if (/\.html?$/i.test(raw0)) return '';
+                if (APP[s0]) return '';
+                return '/' + raw0;
+            }
+            if (APP[s0]) return '';
+            return '/' + segs[0];
+        },
+        buildHref: function (base, path) {
+            var p = path == null ? '/' : String(path);
+            if (p === '') p = '/';
+            if (p.charAt(0) !== '/') p = '/' + p;
+            return (base || '') + p;
+        }
+    };
+    if (typeof globalThis !== 'undefined') globalThis.ColixoBasePath = api;
+    else if (typeof window !== 'undefined') window.ColixoBasePath = api;
+})();
+
 window.COLIXO_BASE_PATH = (function colixoResolveBasePath() {
     if (typeof location === 'undefined') return '';
-    var h = location.hostname || '';
-    var path = location.pathname || '/';
-    if (/\.github\.io$/i.test(h)) {
-        var pts = path.split('/').filter(Boolean);
-        if (pts.length >= 1) return '/' + pts[0];
-    }
-    var APP = { admin: 1, login: 1, chauffeur: 1, client: 1, magasinier: 1, 'commandes-client': 1 };
-    var segs = path.split('/').filter(Boolean);
-    if (segs.length < 1) return '';
-    var raw0 = segs[0];
-    var s0 = raw0.replace(/\.html?$/i, '').toLowerCase();
-    if (segs.length === 1) {
-        if (/\.html?$/i.test(raw0)) return '';
-        if (APP[s0]) return '';
-        return '/' + raw0;
-    }
-    if (APP[s0]) return '';
-    return '/' + segs[0];
+    var api = (typeof globalThis !== 'undefined' && globalThis.ColixoBasePath) || window.ColixoBasePath;
+    return api.resolveBasePath(location.hostname || '', location.pathname || '/');
 })();
 
 /**
@@ -88,10 +110,8 @@ window.COLIXO_BASE_PATH = (function colixoResolveBasePath() {
  * @returns {string}
  */
 window.colixoHref = function (path) {
-    var p = path == null ? '/' : String(path);
-    if (p === '') p = '/';
-    if (p.charAt(0) !== '/') p = '/' + p;
-    return (window.COLIXO_BASE_PATH || '') + p;
+    var api = (typeof globalThis !== 'undefined' && globalThis.ColixoBasePath) || window.ColixoBasePath;
+    return api.buildHref(window.COLIXO_BASE_PATH || '', path);
 };
 
 // Log de démarrage explicite pour vérifier rapidement la build réellement chargée.
