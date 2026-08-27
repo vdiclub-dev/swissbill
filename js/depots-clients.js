@@ -1,6 +1,8 @@
 (function(){
     'use strict';
 
+    var Stats = (typeof globalThis !== 'undefined' && globalThis.ColixoDepotsClientsStats) || {};
+
     var db = null;
     var charts = {};
     var state = {
@@ -15,8 +17,12 @@
 
     function $(id){ return document.getElementById(id); }
     function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-    function n(v){ var x = Number(v); return isFinite(x) ? x : 0; }
+    function n(v){
+        if (typeof Stats.n === 'function') return Stats.n(v);
+        var x = Number(v); return isFinite(x) ? x : 0;
+    }
     function first(o, keys){
+        if (typeof Stats.first === 'function') return Stats.first(o, keys);
         for(var i=0;i<keys.length;i++){
             var v = o && o[keys[i]];
             if(v !== undefined && v !== null && v !== '') return v;
@@ -27,6 +33,7 @@
     function int(v){ return new Intl.NumberFormat('fr-CH', { maximumFractionDigits:0 }).format(n(v)); }
     function pad(v){ return String(v).padStart(2,'0'); }
     function dayKey(v){
+        if (typeof Stats.dayKey === 'function') return Stats.dayKey(v);
         if(!v) return '';
         var d = new Date(String(v).length === 10 ? v+'T12:00:00' : v);
         return isFinite(d.getTime()) ? d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()) : '';
@@ -39,7 +46,10 @@
     function startOfDay(date){ return new Date(date.getFullYear(), date.getMonth(), date.getDate()); }
     function startOfMonth(date){ return new Date(date.getFullYear(), date.getMonth(), 1); }
     function startOfYear(date){ return new Date(date.getFullYear(), 0, 1); }
-    function normalizeText(v){ return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
+    function normalizeText(v){
+        if (typeof Stats.normalizeText === 'function') return Stats.normalizeText(v);
+        return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    }
 
     function toast(msg, ok){
         var el = $('toast');
@@ -52,25 +62,32 @@
     }
 
     function orderDate(o){
+        if (typeof Stats.orderDate === 'function') return Stats.orderDate(o);
         return first(o, ['pickup_date','date_depot','depot_date','created_at','delivery_date','delivered_at']);
     }
     function clientId(o){
+        if (typeof Stats.clientId === 'function') return Stats.clientId(o);
         return first(o, ['client_id','entreprise_id','customer_id','order_client_id']);
     }
     function clientLabelFromOrder(o){
+        if (typeof Stats.clientLabelFromOrder === 'function') return Stats.clientLabelFromOrder(o);
         return first(o, ['client_name','nom_client','company_name','entreprise_nom','customer_name','pickup_nom']) || 'Client non renseigne';
     }
     function clientKey(o){
+        if (typeof Stats.clientKey === 'function') return Stats.clientKey(o);
         return clientId(o) || 'name:'+clientLabelFromOrder(o);
     }
     function price(o){
+        if (typeof Stats.price === 'function') return Stats.price(o);
         return n(first(o, ['price','price_chf','prix_chf','total_price_chf','total_estimated_price_chf','amount_chf','montant','total_amount']));
     }
     function parcels(o){
+        if (typeof Stats.parcels === 'function') return Stats.parcels(o);
         var value = parseInt(first(o, ['parcel_count','quantity','colis','nombre_colis','packages','qty']) || 1, 10);
         return isFinite(value) && value > 0 ? value : 1;
     }
     function normalizeOrder(row){
+        if (typeof Stats.normalizeOrder === 'function') return Stats.normalizeOrder(row);
         var r = Object.assign({}, row || {});
         r._date = orderDate(r);
         r._day = dayKey(r._date);
@@ -80,23 +97,27 @@
         return r;
     }
     function normalizeClient(row){
+        if (typeof Stats.normalizeClient === 'function') return Stats.normalizeClient(row);
         var r = Object.assign({}, row || {});
         r.company_name = first(r, ['company_name','nom','name','raison_sociale','email']) || 'Client';
         return r;
     }
     function clientLookup(){
+        if (typeof Stats.clientLookup === 'function') return Stats.clientLookup(state.clients);
         return state.clients.reduce(function(acc,c){
             if(c && c.id) acc[String(c.id)] = c;
             return acc;
         }, {});
     }
     function clientName(key, lookup){
+        if (typeof Stats.clientName === 'function') return Stats.clientName(key, lookup);
         if(!key) return 'Client non renseigne';
         if(String(key).indexOf('name:') === 0) return String(key).slice(5) || 'Client non renseigne';
         var row = lookup[String(key)];
         return row ? row.company_name : 'Client '+String(key).slice(0,8);
     }
     function inRange(o){
+        if (typeof Stats.inRange === 'function') return Stats.inRange(o, state.period);
         if(state.period === 'all') return true;
         if(!o._day) return false;
         var now = new Date();
@@ -159,6 +180,7 @@
     }
 
     function dailyRows(orders){
+        if (typeof Stats.dailyRows === 'function') return Stats.dailyRows(orders, state.clients);
         var lookup = clientLookup();
         var grouped = groupBy(orders, function(o){ return o._day || 'Sans date'; });
         return Object.keys(grouped).map(function(day){
@@ -181,6 +203,7 @@
     }
 
     function clientRows(orders){
+        if (typeof Stats.clientRows === 'function') return Stats.clientRows(orders, state.clients);
         var lookup = clientLookup();
         var grouped = groupBy(orders, function(o){ return o._client_key; });
         return Object.keys(grouped).map(function(key){

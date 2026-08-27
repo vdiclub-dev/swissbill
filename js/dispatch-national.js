@@ -1,6 +1,8 @@
 (function(){
     'use strict';
 
+    var Decision = (typeof globalThis !== 'undefined' && globalThis.ColixoDispatchNationalDecision) || {};
+
     var db = null;
     var state = {
         orders: [],
@@ -85,7 +87,11 @@
     function ref(o){ return o.order_number || o.external_reference || String(o.id || '').slice(0,8).toUpperCase(); }
     function todayIso(){ return new Date().toISOString().slice(0,10); }
     function parseDate(v){ return v ? new Date(v) : new Date(); }
-    function service(o){ return String(o.service_level || o.service_type || o.speed || '48h').toLowerCase().replace('standard','48h').replace('prio','24h').replace('priority','24h'); }
+    function service(o){
+        if (typeof Decision.normalizeServiceLevel === 'function') return Decision.normalizeServiceLevel(o);
+        // Longer aliases first so "priority" does not become "24hority".
+        return String(o.service_level || o.service_type || o.speed || '48h').toLowerCase().replace('standard','48h').replace('priority','24h').replace('prio','24h');
+    }
     function qty(o){ var q=parseInt(o.parcel_count || o.quantity || o.nb_colis || 1,10); return isFinite(q)&&q>0?q:1; }
     function weight(o){ var n=parseFloat(o.weight_kg || o.weight || 0); return isFinite(n)?n:0; }
     function pickupQty(p){ var q=parseInt(p.estimated_parcels || p.parcel_count || 1,10); return isFinite(q)&&q>0?q:1; }
@@ -199,11 +205,15 @@
     }
 
     function normalizeSwissPostcode(value){
+        if (typeof Decision.normalizeSwissPostcode === 'function') return Decision.normalizeSwissPostcode(value);
         var m = String(value || '').match(/\b([1-9]\d{3})\b/);
         return m ? m[1] : null;
     }
 
     function findPostalZone(postcode){
+        if (typeof Decision.findPostalZone === 'function') {
+            return Decision.findPostalZone(postcode, state.postalZones);
+        }
         var pc = parseInt(normalizeSwissPostcode(postcode), 10);
         if(!pc) return null;
         return (state.postalZones || []).find(function(z){
@@ -213,6 +223,9 @@
     }
 
     function assignOriginAndDestinationZones(order){
+        if (typeof Decision.assignOriginAndDestinationZones === 'function') {
+            return Decision.assignOriginAndDestinationZones(order, state.postalZones);
+        }
         var pickupPc = normalizeSwissPostcode(order.pickup_postcode || order.pickup_postal || order.pickup_npa || order.pickup_zip || extractPostcode(order.pickup_address));
         var deliveryPc = normalizeSwissPostcode(order.delivery_postcode || order.delivery_postal || order.delivery_npa || order.delivery_zip || extractPostcode(order.delivery_address));
         var origin = findPostalZone(pickupPc);
@@ -263,6 +276,9 @@
     function groupOrdersByDestinationZone(orders){ return groupBy(orders, function(o){ return o.destination_zone_code; }); }
 
     function findAvailableLinehaul(originRegion, destinationRegion, serviceLevel){
+        if (typeof Decision.findAvailableLinehaul === 'function') {
+            return Decision.findAvailableLinehaul(state.linehauls, originRegion, destinationRegion, serviceLevel);
+        }
         return (state.linehauls || []).find(function(l){
             var levels = l.service_levels || [];
             return l.active !== false
@@ -273,6 +289,9 @@
     }
 
     function findAvailablePartner(destinationZone, serviceLevel){
+        if (typeof Decision.findAvailablePartner === 'function') {
+            return Decision.findAvailablePartner(state.partners, destinationZone, serviceLevel);
+        }
         return (state.partners || []).find(function(p){
             var zones = p.zone_codes || [];
             var levels = p.service_levels || [];
@@ -282,7 +301,22 @@
         }) || null;
     }
 
+    function decisionCatalog(){
+        return {
+            zones: state.zones,
+            postalZones: state.postalZones,
+            linehauls: state.linehauls,
+            partners: state.partners
+        };
+    }
+
     function suggestDispatchDecision(order){
+        if (typeof Decision.suggestDispatchDecision === 'function') {
+            return Decision.suggestDispatchDecision(order, decisionCatalog(), {
+                calculateLatestDeliveryDate: calculateLatestDeliveryDate,
+                calculatePriorityScore: calculatePriorityScore
+            });
+        }
         var o = assignOriginAndDestinationZones(order);
         o.latest_delivery_date = o.latest_delivery_date || calculateLatestDeliveryDate(o).toISOString();
         o.priority_score = calculatePriorityScore(o);
