@@ -13,6 +13,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script data-cfasync="false" src="../js/finances-tva.js?v=20260827a"></script>
     <script data-cfasync="false" src="/js/supabase.min.js"></script>
     <script data-cfasync="false" src="../config.js?v=20260519b"></script>
     <script data-cfasync="false" src="../js/auth.js?v=20260519b"></script>
@@ -665,8 +666,9 @@
     let selMois, selAnnee, charts={};
     let comptaFraisMois=[], comptaTransMois=[];
     let comptaLast={ entity:'both', periodLabel:'', rowsTva:[], rowsBrimot:[], rowsColixo:[], charges:[], tot:{ ht:0,tva:0,ttc:0,nb:0 } };
-    const COLIXO_TTC_FACTOR = 1.081;
-    const TVA_CH_LIB = { '8.1':'Taux normal 8,1 %', '2.6':'Taux réduit 2,6 %', '3.8':'Hébergement 3,8 %', '0':'0 % / exonéré' };
+    const FinTva = window.ColixoFinancesTva || {};
+    const COLIXO_TTC_FACTOR = FinTva.COLIXO_TTC_FACTOR || 1.081;
+    const TVA_CH_LIB = FinTva.TVA_CH_LIB || { '8.1':'Taux normal 8,1 %', '2.6':'Taux réduit 2,6 %', '3.8':'Hébergement 3,8 %', '0':'0 % / exonéré' };
 
     /* ── Helpers ── */
     const toastEl=document.getElementById('toast');
@@ -744,6 +746,7 @@
         return Array.from(map.values()).sort((a,b)=>String(b.mois).localeCompare(String(a.mois)));
     }
     function normTvaKey(pct){
+        if(typeof FinTva.normTvaKey==='function') return FinTva.normTvaKey(pct);
         const n=parseFloat(pct);
         if(isNaN(n)||n<0.01) return '0';
         if(Math.abs(n-8.1)<0.06) return '8.1';
@@ -752,12 +755,14 @@
         return n.toFixed(2);
     }
     function colixoTtcSplit(ttc){
+        if(typeof FinTva.colixoTtcSplit==='function') return FinTva.colixoTtcSplit(ttc);
         const t=parseFloat(ttc)||0;
         const ht=t/COLIXO_TTC_FACTOR;
         const tva=t-ht;
         return { ttc:t, ht, tva };
     }
     function brimotComptaOk(f){
+        if(typeof FinTva.brimotComptaOk==='function') return FinTva.brimotComptaOk(f);
         if(!f||f.type==='devis') return false;
         return f.statut==='facture'||f.statut==='payee';
     }
@@ -868,39 +873,48 @@
         const transMois=comptaTransMois||[];
         const brimotRows=(brimotFactures||[]).filter(f=>brimotComptaOk(f)&&f.date_facture>=periodLabel+'-01'&&f.date_facture<=new Date(selAnnee,selMois,0).toISOString().slice(0,10));
 
-        const buckets=new Map();
-        function addBucket(key,ht,tva){
-            const k=normTvaKey(key==='8.1'?8.1:key);
-            if(!buckets.has(k)) buckets.set(k,{ rate:k, ht:0, tva:0 });
-            const b=buckets.get(k);
-            b.ht+=ht; b.tva+=tva;
-        }
-
-        let sumHt=0, sumTva=0, sumTtc=0, nb=0;
-
-        if(entity==='colixo'||entity==='both'){
-            for(const t of transMois){
-                const { ttc, ht, tva }=colixoTtcSplit(t.price_chf);
-                sumHt+=ht; sumTva+=tva; sumTtc+=ttc; nb+=1;
-                addBucket('8.1',ht,tva);
+        let rowsTva, sumHt, sumTva, sumTtc, nb;
+        if(typeof FinTva.aggregateTvaBuckets==='function'){
+            const agg=FinTva.aggregateTvaBuckets({
+                entity,
+                colixoTransports:transMois,
+                brimotFactures:brimotRows,
+                labels:TVA_CH_LIB
+            });
+            rowsTva=agg.rowsTva;
+            sumHt=agg.tot.ht; sumTva=agg.tot.tva; sumTtc=agg.tot.ttc; nb=agg.tot.nb;
+        }else{
+            const buckets=new Map();
+            function addBucket(key,ht,tva){
+                const k=normTvaKey(key==='8.1'?8.1:key);
+                if(!buckets.has(k)) buckets.set(k,{ rate:k, ht:0, tva:0 });
+                const b=buckets.get(k);
+                b.ht+=ht; b.tva+=tva;
             }
-        }
-        if(entity==='brimot'||entity==='both'){
-            for(const f of brimotRows){
-                const ht=parseFloat(f.montant_ht)||0;
-                const tva=parseFloat(f.montant_tva)||0;
-                const ttc=parseFloat(f.montant_ttc)||0;
-                sumHt+=ht; sumTva+=tva; sumTtc+=ttc; nb+=1;
-                addBucket(f.tva_pct,ht,tva);
+            sumHt=0; sumTva=0; sumTtc=0; nb=0;
+            if(entity==='colixo'||entity==='both'){
+                for(const t of transMois){
+                    const { ttc, ht, tva }=colixoTtcSplit(t.price_chf);
+                    sumHt+=ht; sumTva+=tva; sumTtc+=ttc; nb+=1;
+                    addBucket('8.1',ht,tva);
+                }
             }
+            if(entity==='brimot'||entity==='both'){
+                for(const f of brimotRows){
+                    const ht=parseFloat(f.montant_ht)||0;
+                    const tva=parseFloat(f.montant_tva)||0;
+                    const ttc=parseFloat(f.montant_ttc)||0;
+                    sumHt+=ht; sumTva+=tva; sumTtc+=ttc; nb+=1;
+                    addBucket(f.tva_pct,ht,tva);
+                }
+            }
+            rowsTva=[...buckets.entries()].map(([k,v])=>({
+                taux:k,
+                lib:TVA_CH_LIB[k]||`${k} %`,
+                ht:v.ht,
+                tva:v.tva
+            })).sort((a,b)=>parseFloat(b.taux)-parseFloat(a.taux));
         }
-
-        const rowsTva=[...buckets.entries()].map(([k,v])=>({
-            taux:k,
-            lib:TVA_CH_LIB[k]||`${k} %`,
-            ht:v.ht,
-            tva:v.tva
-        })).sort((a,b)=>parseFloat(b.taux)-parseFloat(a.taux));
 
         const charges=[];
         if(entity==='colixo'||entity==='both'){
