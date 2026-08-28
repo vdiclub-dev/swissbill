@@ -1,6 +1,7 @@
 (function(){
     'use strict';
 
+    var PrimeRules = (typeof globalThis !== 'undefined' && globalThis.ColixoPrimeBonusRules) || {};
     var db = null;
     var auth = null;
     var state = {
@@ -100,11 +101,16 @@
         });
     }
     function badgeForPercent(p){
+        if(typeof PrimeRules.badgeForPercent === 'function') return PrimeRules.badgeForPercent(p);
         p = n(p);
         if(p >= 100) return 'b-green';
         if(p >= 75) return 'b-blue';
         if(p >= 50) return 'b-orange';
         return 'b-red';
+    }
+    function canPrepareWarningLetter(a){
+        if(typeof PrimeRules.canPrepareWarningLetter === 'function') return PrimeRules.canPrepareWarningLetter(a);
+        return !!(a && (a.severity_level === 'red' || a.alert_type === 'serious_count_3' || a.alert_type === 'manual_red'));
     }
     function severityLabel(v){
         return { light:'Légère', medium:'Moyenne', serious:'Sérieuse' }[v] || v || '—';
@@ -317,7 +323,7 @@
                 || String(b.created_at || '').localeCompare(String(a.created_at || ''));
         });
         $('rhAlertRows').innerHTML = rows.map(function(a){
-            var canPrepare = a.severity_level === 'red' || a.alert_type === 'serious_count_3' || a.alert_type === 'manual_red';
+            var canPrepare = canPrepareWarningLetter(a);
             return '<tr>'
                 +'<td><div class="cell-main">'+esc(a.employee_name || '—')+'</div><div class="cell-sub">'+esc(a.employee_email || '')+'</div></td>'
                 +'<td>'+esc(monthName(a.period_month))+' '+esc(a.period_year)+'</td>'
