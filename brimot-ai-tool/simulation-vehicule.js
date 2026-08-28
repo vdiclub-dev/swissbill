@@ -110,6 +110,16 @@
   }
 
   function compute(state) {
+    var Compute = window.BrimotVehicleSimCompute;
+    if (Compute && typeof Compute.compute === "function") {
+      var packed = Compute.compute(state);
+      var out = {};
+      Object.keys(packed).forEach(function (key) {
+        if (key !== "state") out[key] = packed[key];
+      });
+      return out;
+    }
+    // Fallback if vehicle-sim-compute.js failed to load (keeps prior inline behavior).
     var totalSocialRate = state.extraSocialRate + state.avsRate + state.unemploymentRate + state.lppRate + state.vacationRate;
     var chargedSalaryMonthly = state.grossSalary * (1 + (totalSocialRate / 100));
     var daysPerYear = state.daysPerMonth * state.monthsPerYear;
@@ -119,7 +129,6 @@
       state.companyInsuranceYearly +
       state.taxYearly +
       state.vignetteYearly;
-
     var salaryDailyCost = chargedSalaryMonthly / state.daysPerMonth;
     var fixedVehicleDailyCost = annualFixedCosts / daysPerYear;
     var fixedDailyCost = fixedVehicleDailyCost + salaryDailyCost;
@@ -137,7 +146,6 @@
     var breakEvenPricePerParcel = state.parcelsPerDay > 0 ? costPerDay / state.parcelsPerDay : 0;
     var targetRevenuePerDay = costPerDay / (1 - (state.targetMarginRate / 100));
     var targetPricePerParcel = state.parcelsPerDay > 0 ? targetRevenuePerDay / state.parcelsPerDay : 0;
-
     return {
       totalSocialRate: totalSocialRate,
       chargedSalaryMonthly: chargedSalaryMonthly,

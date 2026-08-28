@@ -1,6 +1,7 @@
 (function(){
     'use strict';
 
+    var Metrics = (typeof globalThis !== 'undefined' && globalThis.ColixoAnalyticsMetrics) || {};
     var db = null;
     var charts = {};
     var pendingCharts = {};
@@ -45,9 +46,18 @@
     function created(o){ return o.created_at || o.pickup_date || o.delivery_date || o.delivered_at; }
     function actualDelivery(o){ return first(o, ['delivered_at','delivered_date']) || (isDelivered(o) ? o.delivery_date : null); }
     function service(o){ return String(first(o, ['service_type','service_level','speed']) || 'eco').toLowerCase().replace('standard','eco').replace('prio','priority'); }
-    function price(o){ return n(first(o, ['price','price_chf','total_price','total_price_chf','total_estimated_price_chf','prix_chf'])); }
-    function distance(o){ return n(first(o, ['distance_km','km','km_total'])); }
-    function cost(o){ return n(first(o, ['estimated_cost','estimated_cost_chf','cost_chf'])) || (distance(o) * 0.85 + 6.5); }
+    function price(o){
+        if(typeof Metrics.orderPrice === 'function') return Metrics.orderPrice(o);
+        return n(first(o, ['price','price_chf','total_price','total_price_chf','total_estimated_price_chf','prix_chf']));
+    }
+    function distance(o){
+        if(typeof Metrics.orderDistance === 'function') return Metrics.orderDistance(o);
+        return n(first(o, ['distance_km','km','km_total']));
+    }
+    function cost(o){
+        if(typeof Metrics.orderCost === 'function') return Metrics.orderCost(o);
+        return n(first(o, ['estimated_cost','estimated_cost_chf','cost_chf'])) || (distance(o) * 0.85 + 6.5);
+    }
     function isDelivered(o){ return ['delivered','completed','livre','livré'].indexOf(String(o.status || '').toLowerCase()) >= 0; }
     function isOpen(o){ return ['delivered','completed','cancelled','canceled','failed','returned','livre','livré'].indexOf(String(o.status || '').toLowerCase()) < 0; }
     function parcel(o){ var q = parseInt(first(o, ['parcel_count','quantity','colis']) || 1, 10); return isFinite(q) && q > 0 ? q : 1; }
@@ -478,11 +488,15 @@
         var orders = periodOrders();
         var lkp = lookup();
         var alerts = state.warnings.slice();
-        var revenue = orders.reduce(function(s,o){ return s+price(o); },0);
-        var totalCost = orders.reduce(function(s,o){ return s+cost(o); },0);
-        var totalKm = orders.reduce(function(s,o){ return s+distance(o); },0);
-        var marginRate = revenue ? (revenue-totalCost)/revenue*100 : 0;
-        if(totalKm > 0 && marginRate < 18) alerts.push({ level:'red', title:'Km élevés avec faible marge', body:km(totalKm)+' sur la période, marge estimée '+pct(marginRate)+'. Revoir tarifs ou consolidation.' });
+        var summary = typeof Metrics.marginSummary === 'function'
+            ? Metrics.marginSummary(orders)
+            : null;
+        var revenue = summary ? summary.revenue : orders.reduce(function(s,o){ return s+price(o); },0);
+        var totalCost = summary ? summary.cost : orders.reduce(function(s,o){ return s+cost(o); },0);
+        var totalKm = summary ? summary.totalKm : orders.reduce(function(s,o){ return s+distance(o); },0);
+        var marginRate = summary ? summary.marginRate : (revenue ? (revenue-totalCost)/revenue*100 : 0);
+        var lowMargin = summary ? summary.lowMarginAlert : (totalKm > 0 && marginRate < 18);
+        if(lowMargin) alerts.push({ level:'red', title:'Km élevés avec faible marge', body:km(totalKm)+' sur la période, marge estimée '+pct(marginRate)+'. Revoir tarifs ou consolidation.' });
         profitRows(orders, lkp).filter(function(r){ return r.count > 0 && r.count < 3; }).slice(0,3).forEach(function(r){
             alerts.push({ level:'orange', title:'Recommandation commerciale', body:r.name+' génère peu de volume. Proposer abonnement ou engagement mensuel.' });
         });
@@ -516,6 +530,9 @@
     }
 
     function buildForecast(){
+        if(typeof Metrics.buildForecast === 'function'){
+            return Metrics.buildForecast(state.orders, new Date());
+        }
         var now = new Date();
         var months = [];
         for(var i=3;i>=1;i--) months.push(monthKey(new Date(now.getFullYear(), now.getMonth()-i, 1)));
